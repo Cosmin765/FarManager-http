@@ -11,6 +11,7 @@
 #include <assert.h>
 #include <unordered_set>
 #include <atomic>
+#include <shared_mutex>
 
 #include <plugin.hpp>
 #include <initguid.h>

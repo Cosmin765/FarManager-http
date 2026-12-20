@@ -37,8 +37,11 @@ struct DldData
 	HANDLE completed = CreateEvent({}, TRUE, FALSE, {});
 	wchar_t tempFile[MAX_PATH + 1]{};
 	HANDLE tempFileHandle = INVALID_HANDLE_VALUE;
-	curl_off_t dlnow = 0;
-	curl_off_t dltotal = 0;
+	std::atomic<curl_off_t> dlnow = 0;
+	std::atomic<curl_off_t> dltotal = 0;
+
+	DldData(HTTPTemplate _httpTemplate, bool _edit, std::string _url, string _wideUrl)
+		: httpTemplate(std::move(_httpTemplate)), edit(_edit), url(std::move(_url)), wideUrl(std::move(_wideUrl)) {}
 };
 
 struct PanelDldData
@@ -100,15 +103,16 @@ private:
 	bool ScheduleDownload(HTTPTemplate& httpTemplate, bool edit = false);
 	void WaitDownloadsWrapper();
 	void WaitDownloads();
-	bool ProcessResponse(CURL* curl, DldData& dldData);
+	bool ProcessResponse(CURL* curl, std::shared_ptr<DldData> dldData);
 	bool PrepareTemplateArguments(HTTPTemplate& httpTemplate, bool& clipboardError, bool skipClipboard = false);
-	void CleanupDownload(CURL* curl, const DldData& dldData, bool removeFile = true);
+	void CleanupDownload(CURL* curl, std::shared_ptr<DldData> dldData, bool removeFile = true);
 	void FireCancelDialog();
 
 public:
+	std::shared_mutex downloadsInProgressMutex;
+	std::shared_mutex completedDownloadsMutex;
 	std::unordered_map<CURL*, std::shared_ptr<DldData>> downloadsInProgress;
 	std::unordered_map<CURL*, std::shared_ptr<DldData>> completedDownloads;
-	HANDLE downloadsMutex = CreateMutex({}, FALSE, {});
 	std::atomic<bool> dldShouldCancel = false;
 	std::atomic<bool> dldInProgress = false;
 	std::atomic<bool> processingResponse = false;

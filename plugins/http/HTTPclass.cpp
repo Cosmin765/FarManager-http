@@ -360,9 +360,12 @@ void HTTPclass::CurlPerformDaemon()
 				msg = curl_multi_info_read(curlm, &msgq);
 				if (msg && (msg->msg == CURLMSG_DONE))
 				{
-					auto dldData = downloadsInProgress[msg->easy_handle];
-					SetEvent(dldData->completed);
+					std::shared_lock lock(downloadsInProgressMutex);
+					auto it = downloadsInProgress.find(msg->easy_handle);
+					assert(it != downloadsInProgress.end() && L"missing dld data");
+					auto dldData = it->second;
 					dldData->result = msg->data.result;
+					SetEvent(dldData->completed);
 					curl_multi_remove_handle(curlm, msg->easy_handle);
 				}
 			}
@@ -414,17 +417,18 @@ static int CurlProgressCallback(void* clientp, curl_off_t dltotal, curl_off_t dl
 	HTTPclass* panel = progressArg->panel;
 	CURL* curl = progressArg->curl;
 
-	WaitForSingleObject(panel->downloadsMutex, INFINITE);
-	if (panel->downloadsInProgress.find(curl) != panel->downloadsInProgress.end())
+	std::shared_lock lock(panel->downloadsInProgressMutex);
+	auto it = panel->downloadsInProgress.find(curl);
+	if (it != panel->downloadsInProgress.end())
 	{
-		auto currentDld = panel->downloadsInProgress[curl];
+		auto currentDld = it->second;
 		currentDld->dlnow = dlnow;
 		currentDld->dltotal = dltotal;
 	}
-	ReleaseMutex(panel->downloadsMutex);
-
+	lock.unlock();
+	
 	if (panel->dldShouldCancel)
-		return 1;  // non-zero aborts transfer
+		return 1; // non-zero aborts transfer
 	return 0; // continue
 }
 
@@ -804,6 +808,9 @@ int HTTPclass::ProcessEditorKey(const INPUT_RECORD* Rec)
 
 	if (OnlyAnyShiftPressed && Key == VK_F4)
 	{
+		if (dldInProgress)
+			return TRUE;
+
 		ExpandEditorSelection(currentlyOpenEditorId);
 
 		// retrieve the selected text in order to forward it as the clipboard argument
@@ -974,7 +981,14 @@ static bool IsHTTPEditor(intptr_t editorId)
 	string title;
 	title.resize(requiredSize);
 	PsInfo.EditorControl(editorId, ECTL_GETTITLE, requiredSize, title.data());
-	return HasHTTPPrefix(title.c_str(), title.size());
+
+	string_view titleView{ title.c_str() };
+
+	constexpr string_view insecurePrefix = L"[INSECURE] ";
+	if (titleView.starts_with(insecurePrefix))
+		titleView.remove_prefix(insecurePrefix.size());
+
+	return HasHTTPPrefix(titleView.data(), titleView.size());
 }
 
 
@@ -1009,19 +1023,26 @@ std::string HTTPclass::GetInfoBuffer(CURL* curl)
 }
 
 
-void HTTPclass::CleanupDownload(CURL* curl, const DldData& dldData, bool removeFile)
+void HTTPclass::CleanupDownload(CURL* curl, std::shared_ptr<DldData> dldData, bool removeFile)
 {
-	if (dldData.tempFileHandle != INVALID_HANDLE_VALUE)
-		CloseHandle(dldData.tempFileHandle);  // release it in case it wasn't
+	if (dldData->tempFileHandle != INVALID_HANDLE_VALUE)
+		CloseHandle(dldData->tempFileHandle);  // release it in case it wasn't
 
-	DWORD dwAttrib = GetFileAttributes(dldData.tempFile);
+	DWORD dwAttrib = GetFileAttributes(dldData->tempFile);
 	bool isFile = (dwAttrib != INVALID_FILE_ATTRIBUTES && !(dwAttrib & FILE_ATTRIBUTE_DIRECTORY));
 	if (isFile && removeFile)
-		DeleteFile(dldData.tempFile);
+		DeleteFile(dldData->tempFile);
 
-	if (dldData.headers != nullptr)
-		curl_slist_free_all(dldData.headers);
-	completedDownloads.erase(curl);
+	if (dldData->completed != INVALID_HANDLE_VALUE)
+		CloseHandle(dldData->completed);  // release it in case it wasn't
+
+	if (dldData->headers != nullptr)
+		curl_slist_free_all(dldData->headers);
+
+	{
+		std::unique_lock lock(completedDownloadsMutex);
+		completedDownloads.erase(curl);
+	}
 	curl_easy_cleanup(curl);
 }
 
@@ -1083,10 +1104,16 @@ intptr_t HTTPclass::ProcessEditorEventW(const ProcessEditorEventInfo* Info)
 			if (editorData.find(Info->EditorID) != editorData.end())
 			{
 				CURL* curl = editorData[Info->EditorID].curl;
-				const auto& dldData = completedDownloads[curl];
 
-				CleanupDownload(curl, *dldData, false);
-			
+				std::shared_ptr<DldData> dldData;
+				{
+					std::shared_lock lock(completedDownloadsMutex);
+					if (auto it = completedDownloads.find(curl); it != completedDownloads.end())
+						dldData = it->second;
+				}
+
+				if (dldData)
+					CleanupDownload(curl, dldData, false);
 				editorData.erase(Info->EditorID);
 			}
 		} break;
@@ -1118,10 +1145,16 @@ intptr_t HTTPclass::ProcessViewerEventW(const ProcessViewerEventInfo* Info)
 			if (viewerData.find(Info->ViewerID) != viewerData.end())
 			{
 				CURL* curl = viewerData[Info->ViewerID].curl;
-				const auto& dldData = completedDownloads[curl];
 
-				CleanupDownload(curl, *dldData, false);
+				std::shared_ptr<DldData> dldData;
+				{
+					std::shared_lock lock(completedDownloadsMutex);
+					if (auto it = completedDownloads.find(curl); it != completedDownloads.end())
+						dldData = it->second;
+				}
 
+				if (dldData)
+					CleanupDownload(curl, dldData, false);
 				viewerData.erase(Info->ViewerID);
 			}
 		} break;
@@ -1144,14 +1177,13 @@ void HTTPclass::FireCancelDialog()
 	if (Builder.ShowDialog())
 	{
 		dldShouldCancel = true;
-		WaitForSingleObject(downloadsMutex, INFINITE);
+		std::shared_lock lock(downloadsInProgressMutex);
 		for (const auto& [curl, dldData] : downloadsInProgress)
 		{
 			curl_multi_remove_handle(curlm, curl);
-			auto dldData = downloadsInProgress[curl];
 			SetEvent(dldData->completed);
 		}
-		ReleaseMutex(downloadsMutex);
+		lock.unlock();
 		curl_multi_wakeup(curlm);
 	}
 	SetEvent(dldShouldRun);  // allow the download thread to continue
@@ -1477,23 +1509,32 @@ bool HTTPclass::PrepareTemplateArguments(HTTPTemplate& httpTemplate, bool& clipb
 
 void HTTPclass::WaitDownloadsWrapper()
 {
-	if (downloadsInProgress.size() > 0)
+	std::shared_lock lock(downloadsInProgressMutex);
+	if (downloadsInProgress.size() == 0)
 	{
-		if (hWaitThread != NULL)
+		return;
+	}
+	lock.unlock();
+
+	if (hWaitThread != NULL)
+	{
+		WaitForSingleObject(hWaitThread, INFINITE);
+		CloseHandle(hWaitThread);
+	}
+
+	dldInProgress = true;
+	dlEvents.clear();
+	hWaitThread = CreateThread({}, {}, [](void* data) -> DWORD
 		{
-			WaitForSingleObject(hWaitThread, INFINITE);
-			CloseHandle(hWaitThread);
-		}
+			HTTPclass* panel = reinterpret_cast<HTTPclass*>(data);
+			panel->WaitDownloads();
+			return 0;
+		}, this, {}, {});
 
-		hWaitThread = CreateThread({}, {}, [](void* data) -> DWORD
-			{
-				HTTPclass* panel = reinterpret_cast<HTTPclass*>(data);
-				panel->WaitDownloads();
-				return 0;
-			}, this, {}, {});
-
-		if (hWaitThread == NULL)
-			BasicErrorMessage({ L"Error", L"Error creating wait thread", LastWinAPIError().get(), L"\x01", L"&Ok" });
+	if (hWaitThread == NULL)
+	{
+		dldInProgress = false;
+		BasicErrorMessage({ L"Error", L"Error creating wait thread", LastWinAPIError().get(), L"\x01", L"&Ok" });
 	}
 }
 
@@ -1501,33 +1542,40 @@ void HTTPclass::WaitDownloadsWrapper()
 void HTTPclass::WaitDownloads()
 {
 	dldShouldCancel = false;
-	dldInProgress = true;
 	SetEvent(dldShouldRun);
 
 	std::deque<std::pair<CURL*, std::shared_ptr<DldData>>> currentlyCompletedDownloads;
 
-	while (downloadsInProgress.size() > 0)
+	for (;;)
 	{
 		std::deque<CURL*> completedHandles;
-		for (auto& [curl, dldData] : downloadsInProgress)
 		{
-			if (WaitForSingleObject(dldData->completed, 10) == WAIT_OBJECT_0)
+			std::shared_lock sLock(downloadsInProgressMutex);
+			if (downloadsInProgress.empty())
+				break;
+			for (auto& [curl, dldData] : downloadsInProgress)
 			{
-				completedHandles.push_back(curl);
-				completedDownloads[curl] = dldData;
-				currentlyCompletedDownloads.push_back({ curl, dldData });
+				if (WaitForSingleObject(dldData->completed, 10) == WAIT_OBJECT_0)
+				{
+					completedHandles.push_back(curl);
+					{
+						std::unique_lock lock(completedDownloadsMutex);
+						completedDownloads[curl] = dldData;
+					}
+					currentlyCompletedDownloads.push_back({ curl, dldData });
 
-				CloseHandle(dldData->completed);
-				dldData->completed = INVALID_HANDLE_VALUE;
+					CloseHandle(dldData->completed);
+					dldData->completed = INVALID_HANDLE_VALUE;
+				}
 			}
 		}
 
-		if (completedHandles.size() > 0)
+		if (!completedHandles.empty())
 		{
-			WaitForSingleObject(downloadsMutex, INFINITE);
+			std::unique_lock uLock(downloadsInProgressMutex);
 			for (const auto& curl : completedHandles)
 				downloadsInProgress.erase(curl);
-			ReleaseMutex(downloadsMutex);
+			uLock.unlock();
 		}
 	}
 
@@ -1536,7 +1584,7 @@ void HTTPclass::WaitDownloads()
 
 	processingResponse = true;
 	for (auto& [curl, dldData] : currentlyCompletedDownloads)
-		ProcessResponse(curl, *dldData);
+		ProcessResponse(curl, dldData);
 	processingResponse = false;
 
 	dldInProgress = false;
@@ -1557,6 +1605,9 @@ intptr_t HTTPclass::ProcessPanelEventW(const ProcessPanelEventInfo* Info)
 			
 			if (!HasHTTPPrefix(url_p))
 				return FALSE;
+
+			if (dldInProgress)
+				return TRUE;
 
 			HTTPTemplate httpTemplate { .verb = HTTPVerb::GET, .url = url_p };
 
@@ -1608,8 +1659,13 @@ intptr_t HTTPclass::ProcessSynchroEventW(SynchroAction* action)
 			auto microseconds = PsInfo.FSF->FarClock();
 
 			unsigned __int64 dlNowCum = 0;
+
+			std::shared_lock lock(downloadsInProgressMutex);
 			for (const auto& [curl, dldData] : downloadsInProgress)
+			{
 				dlNowCum += dldData->dlnow;
+			}
+			lock.unlock();
 
 			while (dlEvents.size() > 0 && microseconds - dlEvents.front().first > 1000000)
 				dlEvents.erase(dlEvents.begin());
@@ -1630,6 +1686,7 @@ intptr_t HTTPclass::ProcessSynchroEventW(SynchroAction* action)
 			else
 				dlSpeedMsg = std::format(L"Speed {:.2f} Gb/s", (float)dlSpeed / (1 << 30));
 
+			lock.lock();
 			if (downloadsInProgress.size() == 1)
 			{
 				auto currentDld = downloadsInProgress.begin()->second;
@@ -1642,23 +1699,26 @@ intptr_t HTTPclass::ProcessSynchroEventW(SynchroAction* action)
 				}
 				else
 				{
-					float percent = 100 * (float)dlnow / (float)dltotal;
+					curl_off_t dlnowLoaded = dlnow.load();
+					curl_off_t dltotalLoaded = dltotal.load();
+
+					float percent = 100 * (float)dlnowLoaded / (float)dltotalLoaded;
 					string sizeFormatted;
-					if (dltotal < (1 << 10))
-						sizeFormatted = std::format(TEXT("Downloaded {} / {} bytes [{:.2f}%]"), dlnow, dltotal, percent);
-					else if (dltotal < (1 << 20))
-						sizeFormatted = std::format(TEXT("Downloaded {:.2f} / {:.2f} Kb [{:.2f}%]"), (float)dlnow / (1 << 10), (float)dltotal / (1 << 10), percent);
-					else if (dltotal < (1 << 30))
-						sizeFormatted = std::format(TEXT("Downloaded {:.2f} / {:.2f} Mb [{:.2f}%]"), (float)dlnow / (1 << 20), (float)dltotal / (1 << 20), percent);
+					if (dltotalLoaded < (1 << 10))
+						sizeFormatted = std::format(TEXT("Downloaded {} / {} bytes [{:.2f}%]"), dlnowLoaded, dltotalLoaded, percent);
+					else if (dltotalLoaded < (1 << 20))
+						sizeFormatted = std::format(TEXT("Downloaded {:.2f} / {:.2f} Kb [{:.2f}%]"), (float)dlnowLoaded / (1 << 10), (float)dltotalLoaded / (1 << 10), percent);
+					else if (dltotalLoaded < (1 << 30))
+						sizeFormatted = std::format(TEXT("Downloaded {:.2f} / {:.2f} Mb [{:.2f}%]"), (float)dlnowLoaded / (1 << 20), (float)dltotalLoaded / (1 << 20), percent);
 					else
-						sizeFormatted = std::format(TEXT("Downloaded {:.2f} / {:.2f} Gb [{:.2f}%]"), (float)dlnow / (1 << 30), (float)dltotal / (1 << 30), percent);
+						sizeFormatted = std::format(TEXT("Downloaded {:.2f} / {:.2f} Gb [{:.2f}%]"), (float)dlnowLoaded / (1 << 30), (float)dltotalLoaded / (1 << 30), percent);
 
 					const wchar_t* MsgItems[]{ TEXT("Reading from URL"), currentDld->wideUrl.c_str(), sizeFormatted.c_str(), dlSpeedMsg.c_str() };
 					PsInfo.Message(&MainGuid, &ProgressMsg, 0, TEXT("DldProgress"), MsgItems, std::size(MsgItems), 0);
 
 					ProgressValue pv = { sizeof(ProgressValue) };
-					pv.Completed = dlnow;
-					pv.Total = dltotal;
+					pv.Completed = dlnowLoaded;
+					pv.Total = dltotalLoaded;
 					PsInfo.AdvControl(&MainGuid, ACTL_SETPROGRESSVALUE, 0, &pv);
 				}
 			}
@@ -1670,6 +1730,7 @@ intptr_t HTTPclass::ProcessSynchroEventW(SynchroAction* action)
 				const wchar_t* MsgItems[]{ TEXT("Executing "), msg.c_str(), dlSpeedMsg.c_str() };
 				PsInfo.Message(&MainGuid, &DldInfoMsg, 0, TEXT("DldProgress"), MsgItems, std::size(MsgItems), 0);
 			}
+			lock.unlock();
 		} break;
 	case SynchroActionType::FUNCTION:
 		{
@@ -1723,12 +1784,7 @@ bool HTTPclass::ScheduleDownload(HTTPTemplate& httpTemplate, bool edit)
 	std::string url = httpTemplate.GetFullUrl(curl);
 	string wideUrl = MultiByteToWideChar(url);
 
-	DldData dldData = {
-		.httpTemplate = httpTemplate,
-		.edit = edit,
-		.url = url,
-		.wideUrl = wideUrl,
-	};
+	auto dldData = std::make_shared<DldData>(httpTemplate, edit, url, wideUrl);
 
 	if (httpTemplate.verb != HTTPVerb::HEAD)
 	{
@@ -1736,35 +1792,34 @@ bool HTTPclass::ScheduleDownload(HTTPTemplate& httpTemplate, bool edit)
 		if (fname.rfind(L'\\') != string::npos)
 			fname = fname.substr(fname.rfind(L'\\') + 1);
 
-		if (!GetTempPathWithExtension(dldData.tempFile, MAX_PATH, L"", fname.data()))
+		if (!GetTempPathWithExtension(dldData->tempFile, MAX_PATH, L"", fname.data()))
 		{
 			BasicErrorMessage({ L"Error", L"Could not reserve name for temp file", LastWinAPIError().get(), L"\x01", L"&Ok" });
+			CleanupDownload(curl, dldData);
 			return false;
 		}
 
-		dldData.tempFileHandle = CreateFile(dldData.tempFile, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-		if (dldData.tempFileHandle == INVALID_HANDLE_VALUE)
+		dldData->tempFileHandle = CreateFile(dldData->tempFile, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+		if (dldData->tempFileHandle == INVALID_HANDLE_VALUE)
 		{
-			BasicErrorMessage({ L"Error", L"Could not create temp file", dldData.tempFile, LastWinAPIError().get(), L"\x01", L"&Ok" });
+			BasicErrorMessage({ L"Error", L"Could not create temp file", dldData->tempFile, LastWinAPIError().get(), L"\x01", L"&Ok" });
+			CleanupDownload(curl, dldData);
 			return false;
 		}
 	}
 
-	dldData.headers = httpTemplate.GetHeadersList();
-	curl_easy_setopt(curl, CURLOPT_HTTPHEADER, dldData.headers);
 	curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
 	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
 	curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
 	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, CurlWriteCallback);
-	curl_easy_setopt(curl, CURLOPT_WRITEDATA, dldData.tempFileHandle);
+	curl_easy_setopt(curl, CURLOPT_WRITEDATA, dldData->tempFileHandle);
 	curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, CurlProgressCallback);
 
-	curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, dldData.httpTemplate.skipVerifySSL ? 0L : 1L);
+	curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, dldData->httpTemplate.skipVerifySSL ? 0L : 1L);
 	curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
 
-	auto& progressArg = curlProgressArguments.emplace_back(std::make_unique<CurlProgressArgument>());
-	progressArg->panel = this;
-	progressArg->curl = curl;
+	auto& progressArg = curlProgressArguments.emplace_back(
+		std::make_unique<CurlProgressArgument>(CurlProgressArgument{.panel = this, .curl = curl}));
 	curl_easy_setopt(curl, CURLOPT_XFERINFODATA, progressArg.get());
 
 	switch (httpTemplate.verb)
@@ -1786,12 +1841,14 @@ bool HTTPclass::ScheduleDownload(HTTPTemplate& httpTemplate, bool edit)
 			Builder.AddOKCancel(MOk, MCancel);
 			bool dlgResult = Builder.ShowDialog();
 
-			if (!dlgResult)
-				return false;  // cancelled
+			if (!dlgResult) { // cancelled
+				CleanupDownload(curl, dldData);
+				return false;  
+			}
 
-			dldData.postdata = WideCharToMultiByte(widePostdata);
+			dldData->postdata = WideCharToMultiByte(widePostdata);
 
-			if (isValidJSON(dldData.postdata))
+			if (isValidJSON(dldData->postdata))
 			{
 				auto& headers = httpTemplate.requestHeaders;
 				Header header = { TEXT("content-type"), TEXT("application/json") };
@@ -1801,7 +1858,7 @@ bool HTTPclass::ScheduleDownload(HTTPTemplate& httpTemplate, bool edit)
 
 			curl_easy_setopt(curl, CURLOPT_NOBODY, 0L);
 			curl_easy_setopt(curl, CURLOPT_POST, 1L);
-			curl_easy_setopt(curl, CURLOPT_POSTFIELDS, dldData.postdata.c_str());
+			curl_easy_setopt(curl, CURLOPT_POSTFIELDS, dldData->postdata.c_str());
 		}
 		break;
 	case HTTPVerb::GET:
@@ -1812,22 +1869,34 @@ bool HTTPclass::ScheduleDownload(HTTPTemplate& httpTemplate, bool edit)
 		std::unreachable();
 	}
 
+	dldData->headers = httpTemplate.GetHeadersList();
+	curl_easy_setopt(curl, CURLOPT_HTTPHEADER, dldData->headers);
+
+	{
+		std::unique_lock lock(downloadsInProgressMutex);
+		downloadsInProgress[curl] = dldData;
+	}
+
 	CURLMcode mcode = curl_multi_add_handle(curlm, curl);
 	if (mcode != CURLM_OK)
 	{
+		{
+			std::unique_lock lock(downloadsInProgressMutex);
+			downloadsInProgress.erase(curl);
+		}
 		string errorMessage = MultiByteToWideChar(curl_multi_strerror(mcode));
 		BasicErrorMessage({ L"CURL multi error", errorMessage.c_str(), L"\x01", L"&Ok" });
+		CleanupDownload(curl, dldData);
 		return false;
 	}
 
-	downloadsInProgress[curl] = std::make_shared<DldData>(dldData);
 	return true;
 }
 
 
-bool HTTPclass::ProcessResponse(CURL* curl, DldData& dldData)
+bool HTTPclass::ProcessResponse(CURL* curl, std::shared_ptr<DldData> dldData)
 {
-	const auto& curlCode = dldData.result;
+	const auto& curlCode = dldData->result;
 	if (curlCode != CURLE_OK)
 	{
 		if (curlCode != CURLE_ABORTED_BY_CALLBACK && !dldShouldCancel)
@@ -1835,14 +1904,14 @@ bool HTTPclass::ProcessResponse(CURL* curl, DldData& dldData)
 			SendSynchroAction(SynchroFunctionAction([=](void*)
 				{
 					string errorMessage = MultiByteToWideChar(curl_easy_strerror(curlCode));
-					BasicErrorMessage({ L"HTTP error", dldData.wideUrl.c_str(), errorMessage.c_str(), L"\x01", L"&Ok" });
+					BasicErrorMessage({ L"HTTP error", dldData->wideUrl.c_str(), errorMessage.c_str(), L"\x01", L"&Ok" });
 				})); // execute sync
 		}
 		CleanupDownload(curl, dldData);
 		return false;
 	}
 
-	if (dldData.httpTemplate.verb == HTTPVerb::HEAD)
+	if (dldData->httpTemplate.verb == HTTPVerb::HEAD)
 	{
 		SendSynchroAction(SynchroFunctionAction([=](void*)
 			{
@@ -1859,21 +1928,21 @@ bool HTTPclass::ProcessResponse(CURL* curl, DldData& dldData)
 		fileExtension = L".json";
 		{
 			// prettify
-			SetFilePointer(dldData.tempFileHandle, 0, 0, FILE_BEGIN);
+			SetFilePointer(dldData->tempFileHandle, 0, 0, FILE_BEGIN);
 			std::string responseBody;
-			responseBody.resize(GetFileSize(dldData.tempFileHandle, NULL));
+			responseBody.resize(GetFileSize(dldData->tempFileHandle, NULL));
 			DWORD read;
-			if (ReadFile(dldData.tempFileHandle, responseBody.data(), responseBody.capacity(), &read, NULL) && read == responseBody.size())
+			if (ReadFile(dldData->tempFileHandle, responseBody.data(), responseBody.capacity(), &read, NULL) && read == responseBody.size())
 			{
 				try
 				{
 					responseBody = nlohmann::ordered_json::parse(responseBody).dump(4);
 				}
 				catch (const nlohmann::ordered_json::parse_error& e) {}
-				SetFilePointer(dldData.tempFileHandle, 0, 0, FILE_BEGIN);
+				SetFilePointer(dldData->tempFileHandle, 0, 0, FILE_BEGIN);
 				DWORD written;
-				if (WriteFile(dldData.tempFileHandle, responseBody.c_str(), responseBody.size(), &written, NULL) && written == responseBody.size())
-					SetEndOfFile(dldData.tempFileHandle);
+				if (WriteFile(dldData->tempFileHandle, responseBody.c_str(), responseBody.size(), &written, NULL) && written == responseBody.size())
+					SetEndOfFile(dldData->tempFileHandle);
 			}
 		}
 		break;
@@ -1885,15 +1954,15 @@ bool HTTPclass::ProcessResponse(CURL* curl, DldData& dldData)
 		fileExtension = L"";
 	}
 
-	CloseHandle(dldData.tempFileHandle);
-	dldData.tempFileHandle = INVALID_HANDLE_VALUE;
+	CloseHandle(dldData->tempFileHandle);
+	dldData->tempFileHandle = INVALID_HANDLE_VALUE;
 
 	if (fileExtension.size() > 0)
 	{
-		string oldName = dldData.tempFile;
-		size_t len = wcslen(dldData.tempFile);
-		wcscpy_s(dldData.tempFile + len, MAX_PATH - len, fileExtension.c_str());
-		if (!MoveFile(oldName.c_str(), dldData.tempFile))
+		string oldName = dldData->tempFile;
+		size_t len = wcslen(dldData->tempFile);
+		wcscpy_s(dldData->tempFile + len, MAX_PATH - len, fileExtension.c_str());
+		if (!MoveFile(oldName.c_str(), dldData->tempFile))
 		{
 			BasicErrorMessage({ L"HTTP error", L"Could not add extension", LastWinAPIError().get(), L"\x01", L"&Ok"});
 			CleanupDownload(curl, dldData);
@@ -1903,28 +1972,28 @@ bool HTTPclass::ProcessResponse(CURL* curl, DldData& dldData)
 
 	SendSynchroAction(SynchroFunctionAction([&](void*)
 		{
-			string panelTitle = dldData.wideUrl.c_str();
-			if (dldData.httpTemplate.skipVerifySSL)
+			string panelTitle = dldData->wideUrl.c_str();
+			if (dldData->httpTemplate.skipVerifySSL)
 				panelTitle = TEXT("[INSECURE] ") + panelTitle;
 
 			// open response buffer in viewer/editor
-			if (dldData.edit)
+			if (dldData->edit)
 			{
-				PsInfo.Editor(dldData.tempFile, panelTitle.c_str(), 0, 0, -1, -1, EF_NONMODAL | EF_ENABLE_F6 | EF_DELETEONLYFILEONCLOSE | EF_IMMEDIATERETURN | EF_LOCKED, 1, 1, CP_DEFAULT);
+				PsInfo.Editor(dldData->tempFile, panelTitle.c_str(), 0, 0, -1, -1, EF_NONMODAL | EF_ENABLE_F6 | EF_DELETEONLYFILEONCLOSE | EF_IMMEDIATERETURN | EF_LOCKED, 1, 1, CP_DEFAULT);
 				EditorInfo editorInfo = { sizeof(EditorInfo) };
 				PsInfo.EditorControl(CURRENT_EDITOR, ECTL_GETINFO, {}, &editorInfo);
 				editorIds.insert(editorInfo.EditorID);
 				editorInfoBuffers[editorInfo.EditorID] = GetInfoBuffer(curl);
-				editorData[editorInfo.EditorID] = { .filename = dldData.httpTemplate.Filename, .curl = curl };
+				editorData[editorInfo.EditorID] = { .filename = dldData->httpTemplate.Filename, .curl = curl };
 			}
 			else
 			{
-				PsInfo.Viewer(dldData.tempFile, panelTitle.c_str(), 0, 0, -1, -1, VF_NONMODAL | VF_ENABLE_F6 | VF_DELETEONLYFILEONCLOSE | VF_IMMEDIATERETURN, CP_DEFAULT);
+				PsInfo.Viewer(dldData->tempFile, panelTitle.c_str(), 0, 0, -1, -1, VF_NONMODAL | VF_ENABLE_F6 | VF_DELETEONLYFILEONCLOSE | VF_IMMEDIATERETURN, CP_DEFAULT);
 				ViewerInfo viewerInfo = { sizeof(ViewerInfo) };
 				PsInfo.ViewerControl(-1, VCTL_GETINFO, {}, &viewerInfo);
 				viewerIds.insert(viewerInfo.ViewerID);
 				viewerInfoBuffers[viewerInfo.ViewerID] = GetInfoBuffer(curl);
-				viewerData[viewerInfo.ViewerID] = { .filename = dldData.httpTemplate.Filename, .curl = curl };
+				viewerData[viewerInfo.ViewerID] = { .filename = dldData->httpTemplate.Filename, .curl = curl };
 			}
 		}));
 

@@ -90,8 +90,8 @@ struct HTTPArgument
 {
 	string name;
 	string value;
-	HTTPArgumentType type;
-	HTTPArgumentRetention retention;
+	HTTPArgumentType type{};
+	HTTPArgumentRetention retention{};
 
 	void Serialize(std::vector<uint8_t>& buffer) const
 	{
@@ -117,7 +117,7 @@ using Header = std::pair<string, string>;
 
 struct HTTPTemplate
 {
-	HTTPVerb verb;
+	HTTPVerb verb{};
 	string url;
 	std::vector<HTTPArgument> arguments;
 	std::vector<Header> requestHeaders;

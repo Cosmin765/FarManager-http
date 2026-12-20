@@ -68,7 +68,7 @@ namespace HTTPDialogs
 
 		for (const auto& [name, value] : data.httpTemplate.requestHeaders)
 		{
-			const auto& headerStr = argumentsStr.emplace_back(
+			const auto& headerStr = headersStr.emplace_back(
 				std::format(TEXT("{} | {}"), name, value)
 			);
 			headersStrPointers.push_back(headerStr.c_str());
@@ -152,9 +152,7 @@ namespace HTTPDialogs
 		auto res = PluginDialogBuilder::ShowDialogEx();
 
 		std::transform(headerName.begin(), headerName.end(), headerName.begin(),
-			[](unsigned char c) { return std::tolower(c); });
-		std::transform(headerValue.begin(), headerValue.end(), headerValue.begin(),
-			[](unsigned char c) { return std::tolower(c); });
+			[](wchar_t c) { return std::towlower(c); });
 
 		return res;
 	}
