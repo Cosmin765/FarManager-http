@@ -1,4 +1,6 @@
-﻿// {fe054b93-327c-4cae-ab32-4d3155bea717}
+﻿#pragma once
+
+// {fe054b93-327c-4cae-ab32-4d3155bea717}
 DEFINE_GUID(MainGuid, 0xfe054b93, 0x327c, 0x4cae, 0xab, 0x32, 0x4d, 0x31, 0x55, 0xbe, 0xa7, 0x17);
 
 // {ED80649A-74E6-4E16-BA60-12FE17911B6A}

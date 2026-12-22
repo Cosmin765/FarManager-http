@@ -72,14 +72,14 @@ intptr_t WINAPI ProcessEditorInputW(const ProcessEditorInputInfo* Info)
 {
 	if (PanelHandle == INVALID_HANDLE_VALUE)
 		return FALSE;
-	return static_cast<HTTPclass*>(PanelHandle)->ProcessEditorKey(&Info->Rec);
+	return static_cast<HTTPclass*>(PanelHandle)->editorController.ProcessKey(&Info->Rec);
 }
 
 intptr_t WINAPI ProcessEditorEventW(const ProcessEditorEventInfo* Info)
 {
 	if (PanelHandle == INVALID_HANDLE_VALUE)
 		return FALSE;
-	return static_cast<HTTPclass*>(PanelHandle)->ProcessEditorEventW(Info);
+	return static_cast<HTTPclass*>(PanelHandle)->editorController.ProcessEventW(Info);
 }
 
 
@@ -93,7 +93,7 @@ intptr_t WINAPI ProcessViewerEventW(const ProcessViewerEventInfo* Info)
 {
 	if (PanelHandle == INVALID_HANDLE_VALUE)
 		return FALSE;
-	return static_cast<HTTPclass*>(PanelHandle)->ProcessViewerEventW(Info);
+	return static_cast<HTTPclass*>(PanelHandle)->viewerController.ProcessEventW(Info);
 }
 
 

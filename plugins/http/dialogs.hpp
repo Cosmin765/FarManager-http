@@ -1,4 +1,6 @@
-﻿#include "headers.hpp"
+﻿#pragma once
+
+#include "headers.hpp"
 
 namespace HTTPDialogs
 {

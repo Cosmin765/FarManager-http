@@ -1,4 +1,6 @@
-﻿enum {
+﻿#pragma once
+
+enum {
   MTitle,
   MHTTPArgument,
   MHTTPArgumentValue,

@@ -1,4 +1,6 @@
-﻿enum struct SynchroActionType : uint8_t
+﻿#pragma once
+
+enum struct SynchroActionType : uint8_t
 {
 	UPDATE_PANEL,
 	SAVE_SCREEN,

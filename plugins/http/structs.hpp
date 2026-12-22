@@ -1,5 +1,4 @@
-﻿#ifndef STRUCTS_HPP
-#define STRUCTS_HPP
+﻿#pragma once
 
 #include <stdint.h>
 
@@ -11,6 +10,7 @@
 #include <utility>
 #include <stdexcept>
 
+#include "headers.hpp"
 #include "local_util.hpp"
 
 using string = std::wstring;
@@ -232,6 +232,31 @@ struct HTTPTemplate
 	bool operator==(const HTTPTemplate&) const = default;
 };
 
+struct DldData
+{
+	HTTPTemplate httpTemplate;
+	bool edit = false;
+	const std::string url;
+	const string wideUrl;
+	curl_slist* headers = nullptr;
+	std::string postdata;
+	CURLcode result = CURLE_ABORTED_BY_CALLBACK;
+	HANDLE completed = CreateEvent({}, TRUE, FALSE, {});
+	wchar_t tempFile[MAX_PATH + 1]{};
+	HANDLE tempFileHandle = INVALID_HANDLE_VALUE;
+	std::atomic<curl_off_t> dlnow = 0;
+	std::atomic<curl_off_t> dltotal = 0;
+
+	DldData(HTTPTemplate _httpTemplate, bool _edit, std::string _url, string _wideUrl)
+		: httpTemplate(std::move(_httpTemplate)), edit(_edit), url(std::move(_url)), wideUrl(std::move(_wideUrl)) {}
+};
+
+struct PanelDldData
+{
+	string filename;
+	CURL* curl;
+};
+
 static bool test_StringSerializer()
 {
 	string x = TEXT("FooBar");
@@ -272,5 +297,3 @@ static bool test_HTTPTemplateSerializer()
 	other.Deserialize(buffer);
 	return t == other;
 }
-
-#endif // STRUCTS_HPP

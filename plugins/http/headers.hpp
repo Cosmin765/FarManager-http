@@ -22,6 +22,11 @@
 
 #include "curl/curl.h"
 
+#include "guid.hpp"
+#include "version.hpp"
+#include "HTTPLng.hpp"
+#include "SynchroActions.hpp"
+
 #include "nlohmann_json.hpp"
 
 #define MAX_CLIPBOARD_SIZE 64 * (1 << 10)
