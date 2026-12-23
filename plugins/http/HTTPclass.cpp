@@ -6,7 +6,7 @@ FarStandardFunctions FSF;
 
 
 HTTPclass::HTTPclass()
-	: httpController(HTTPController(*this)), editorController(HTTPEditorController(*this, httpController)), viewerController(HTTPViewerController(*this, httpController))
+	: httpController(*this), editorController(*this), viewerController(*this)
 {
 	assert(test_StringSerializer());
 	assert(test_HTTPTemplateSerializer());
@@ -391,17 +391,15 @@ void HTTPclass::FireCancelDialog()
 	Builder.AddOKCancel(MYes, MNo);
 	if (Builder.ShowDialog())
 	{
-		httpController.dldShouldCancel = true;
-		std::shared_lock lock(httpController.downloadsInProgressMutex);
-		for (const auto& [curl, dldData] : httpController.downloadsInProgress)
-		{
-			curl_multi_remove_handle(httpController.curlm, curl);
-			SetEvent(dldData->completed);
-		}
-		lock.unlock();
-		curl_multi_wakeup(httpController.curlm);
+		httpController.CancelDownload();
 	}
 	SetEvent(httpController.dldShouldRun);  // allow the download thread to continue
+}
+
+
+const std::vector<PluginPanelItem>& HTTPclass::GetItems()
+{
+	return pp.Items;
 }
 
 
@@ -429,7 +427,7 @@ int HTTPclass::ProcessKey(const INPUT_RECORD* Rec)
 		if (httpController.dldShouldCancel)
 			return FALSE;
 
-		if (httpController.processingResponse)
+		if (processingResponse)
 			return FALSE;
 
 		FireCancelDialog();
@@ -789,22 +787,15 @@ intptr_t HTTPclass::ProcessSynchroEventW(SynchroAction* action)
 				break;  // discard the event
 
 			auto microseconds = PsInfo.FSF->FarClock();
+			uint64_t dlNowCum = httpController.GetCumulatedDownloadBytes();
 
-			unsigned __int64 dlNowCum = 0;
-
-			std::shared_lock lock(httpController.downloadsInProgressMutex);
-			for (const auto& [curl, dldData] : httpController.downloadsInProgress)
-			{
-				dlNowCum += dldData->dlnow;
-			}
-			lock.unlock();
-
+			// TODO: push into dlEvents from httpController directly
 			while (httpController.dlEvents.size() > 0 && microseconds - httpController.dlEvents.front().first > 1000000)
 				httpController.dlEvents.erase(httpController.dlEvents.begin());
 
 			httpController.dlEvents.push_back({ microseconds, dlNowCum });
 
-			unsigned __int64 dlSpeed = httpController.dlEvents.back().second;
+			uint64_t dlSpeed = httpController.dlEvents.back().second;
 			if (httpController.dlEvents.size() >= 2)
 				dlSpeed = httpController.dlEvents.back().second - httpController.dlEvents.front().second;
 
@@ -818,10 +809,9 @@ intptr_t HTTPclass::ProcessSynchroEventW(SynchroAction* action)
 			else
 				dlSpeedMsg = std::format(L"Speed {:.2f} Gb/s", (float)dlSpeed / (1 << 30));
 
-			lock.lock();
-			if (httpController.downloadsInProgress.size() == 1)
+			if (httpController.GetDownloadsCount() == 1)
 			{
-				auto currentDld = httpController.downloadsInProgress.begin()->second;
+				auto currentDld = httpController.GetOneDownload();
 				const auto& dlnow = currentDld->dlnow;
 				const auto& dltotal = currentDld->dltotal;
 				if (dltotal == 0)
@@ -857,12 +847,11 @@ intptr_t HTTPclass::ProcessSynchroEventW(SynchroAction* action)
 			else
 			{
 				// display downloads count
-				string msg = std::format(L"Executing in parallel {} requests", httpController.downloadsInProgress.size());
+				string msg = std::format(L"Executing in parallel {} requests", httpController.GetDownloadsCount());
 
 				const wchar_t* MsgItems[]{ TEXT("Executing "), msg.c_str(), dlSpeedMsg.c_str() };
 				PsInfo.Message(&MainGuid, &DldInfoMsg, 0, TEXT("DldProgress"), MsgItems, std::size(MsgItems), 0);
 			}
-			lock.unlock();
 		} break;
 	case SynchroActionType::FUNCTION:
 		{
@@ -878,6 +867,8 @@ intptr_t HTTPclass::ProcessSynchroEventW(SynchroAction* action)
 
 bool HTTPclass::ProcessResponse(CURL* curl, std::shared_ptr<DldData> dldData)
 {
+	processingResponse = true;
+	SCOPE_EXIT{ processingResponse = false; };
 	const auto& curlCode = dldData->result;
 	if (curlCode != CURLE_OK)
 	{

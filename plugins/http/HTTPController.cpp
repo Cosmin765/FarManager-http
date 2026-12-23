@@ -258,10 +258,8 @@ void HTTPController::WaitDownloads()
 	PsInfo.AdvControl(&MainGuid, ACTL_PROGRESSNOTIFY, {}, {});
 	PsInfo.AdvControl(&MainGuid, ACTL_SETPROGRESSSTATE, TBPS_NOPROGRESS, {});
 
-	processingResponse = true;
 	for (auto& [curl, dldData] : currentlyCompletedDownloads)
 		panel.ProcessResponse(curl, dldData);
-	processingResponse = false;
 
 	dldInProgress = false;
 }
@@ -320,6 +318,55 @@ void HTTPController::CleanupDownload(CURL* curl, std::shared_ptr<DldData> dldDat
 	curl_easy_cleanup(curl);
 }
 
+
+void HTTPController::CancelDownload()
+{
+	dldShouldCancel = true;
+	std::shared_lock lock(downloadsInProgressMutex);
+	for (const auto& [curl, dldData] : downloadsInProgress)
+	{
+		curl_multi_remove_handle(curlm, curl);
+		SetEvent(dldData->completed);
+	}
+	lock.unlock();
+	curl_multi_wakeup(curlm);
+}
+
+uint64_t HTTPController::GetCumulatedDownloadBytes() const
+{
+	uint64_t dlNowCum = 0;
+
+	std::shared_lock lock(downloadsInProgressMutex);
+	for (const auto& [curl, dldData] : downloadsInProgress)
+	{
+		dlNowCum += dldData->dlnow;
+	}
+	lock.unlock();
+	return dlNowCum;
+}
+
+size_t HTTPController::GetDownloadsCount() const
+{
+	std::shared_lock lock(downloadsInProgressMutex);
+	return downloadsInProgress.size();
+}
+
+std::shared_ptr<DldData> HTTPController::GetOneDownload() const
+{
+	std::shared_lock lock(downloadsInProgressMutex);
+	return downloadsInProgress.begin()->second;
+}
+
+
+std::shared_ptr<DldData> HTTPController::GetCompletedDownload(CURL* curl) const
+{
+	std::shared_lock lock(completedDownloadsMutex);
+	if (auto it = completedDownloads.find(curl); it != completedDownloads.end())
+		return it->second;
+	return nullptr;
+}
+
+
 ContentType HTTPController::GetHTTPContentType(CURL* curl)
 {
 	curl_header* header = nullptr;
@@ -334,6 +381,7 @@ ContentType HTTPController::GetHTTPContentType(CURL* curl)
 	else
 		return ContentType::Other;
 }
+
 
 void HTTPController::CurlPerformDaemon()
 {

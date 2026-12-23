@@ -19,7 +19,7 @@ struct OpenEditorData
 class HTTPEditorController
 {
 public:
-	HTTPEditorController(HTTPclass& panel, HTTPController& httpController);
+	HTTPEditorController(HTTPclass& panel);
 
 	int ProcessKey(const INPUT_RECORD* Rec);
 	intptr_t ProcessEventW(const ProcessEditorEventInfo* Info);
@@ -31,6 +31,7 @@ private:
 	std::unordered_map<intptr_t, std::string> editorInfoBuffers;
 	std::unordered_map<intptr_t, PanelDldData> editorData;
 
+	HTTPDialogs::OpenSelectionDialogData osdd;
+
 	HTTPclass& panel;
-	HTTPController& httpController;
 };

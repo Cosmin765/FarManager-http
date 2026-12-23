@@ -1,8 +1,7 @@
 ﻿#include "HTTPEditorController.hpp"
 #include "HTTP.hpp"
 
-// TODO: reduce dependency through synchro actions
-HTTPEditorController::HTTPEditorController(HTTPclass& panel, HTTPController& httpController) : panel(panel), httpController(httpController) {}
+HTTPEditorController::HTTPEditorController(HTTPclass& panel) : panel(panel) {}
 
 static bool SelectNextHash(intptr_t editorId, bool forward = true)
 {
@@ -233,9 +232,9 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 
 	if (Key == VK_ESCAPE)
 	{
-		if (httpController.dldInProgress)  // prevent editor from closing if arguments were forwarded
+		if (panel.httpController.dldInProgress)  // prevent editor from closing if arguments were forwarded
 		{
-			if (!httpController.dldShouldCancel)
+			if (!panel.httpController.dldShouldCancel)
 				panel.FireCancelDialog();
 
 			return TRUE;
@@ -275,7 +274,7 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 
 	if (OnlyAnyShiftPressed && Key == VK_F4)
 	{
-		if (httpController.dldInProgress)
+		if (panel.httpController.dldInProgress)
 			return TRUE;
 
 		ExpandEditorSelection(currentlyOpenEditorId);
@@ -290,7 +289,7 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 
 		EditorGetString egs = { sizeof(EditorGetString) };
 
-		panel.osdd.selectedText.clear();
+		osdd.selectedText.clear();
 
 		while (lineNumbers.size() > 0)
 		{
@@ -322,9 +321,9 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 
 			// figure out where to add the line content
 			if (direction == -1)
-				panel.osdd.selectedText = LineSelection + panel.osdd.selectedText;
+				osdd.selectedText = LineSelection + osdd.selectedText;
 			else if (direction == 1 || direction == 0)
-				panel.osdd.selectedText = panel.osdd.selectedText + LineSelection;
+				osdd.selectedText = osdd.selectedText + LineSelection;
 
 			// traverse adjacent lines if needed
 			if ((direction == -1 || direction == 0) && StringNumber > 0)
@@ -336,18 +335,18 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 		std::deque<HTTPTemplate> httpTemplates;
 
 		std::unordered_set<string> alreadySelected;
-		for (const auto& [filename, selected] : std::views::zip(panel.osdd.httpTemplateFilenames, panel.osdd.selectedIndices))
+		for (const auto& [filename, selected] : std::views::zip(osdd.httpTemplateFilenames, osdd.selectedIndices))
 		{
 			if (selected)
 				alreadySelected.insert(filename);
 		}
 
-		panel.osdd.httpTemplateFilenames.clear();
-		panel.osdd.selectedIndices.clear();
+		osdd.httpTemplateFilenames.clear();
+		osdd.selectedIndices.clear();
 
 		size_t priorityItemsCount = 0;
 
-		for (const auto& item : panel.pp.Items)
+		for (const auto& item : panel.GetItems())
 		{
 			HTTPTemplate httpTemplate;
 			if (!panel.DeserializeTemplateFromFile(item.FileName, httpTemplate))
@@ -372,16 +371,16 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 			bool foundInEditorData = it != editorData.end() && it->second.filename == httpTemplate.Filename;
 			if (foundInEditorData && alreadySelected.size() == 0 || alreadySelected.contains(item.FileName))
 			{
-				panel.osdd.selectedIndices.push_front(true);
+				osdd.selectedIndices.push_front(true);
 				httpTemplates.push_front(httpTemplate);
-				panel.osdd.httpTemplateFilenames.push_front(item.FileName);
+				osdd.httpTemplateFilenames.push_front(item.FileName);
 				++priorityItemsCount;
 			}
 			else
 			{
-				panel.osdd.selectedIndices.push_back(false);
+				osdd.selectedIndices.push_back(false);
 				httpTemplates.push_back(httpTemplate);
-				panel.osdd.httpTemplateFilenames.push_back(item.FileName);
+				osdd.httpTemplateFilenames.push_back(item.FileName);
 			}
 		}
 
@@ -389,14 +388,14 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 		{
 			// keep original order
 			std::reverse(httpTemplates.begin(), httpTemplates.begin() + priorityItemsCount);
-			std::reverse(panel.osdd.httpTemplateFilenames.begin(), panel.osdd.httpTemplateFilenames.begin() + priorityItemsCount);
+			std::reverse(osdd.httpTemplateFilenames.begin(), osdd.httpTemplateFilenames.begin() + priorityItemsCount);
 		}
 
-		if (HTTPDialogs::OpenSelection().ShowDialogEx(panel.osdd) == HTTPDialogs::OK_ID)
+		if (HTTPDialogs::OpenSelection().ShowDialogEx(osdd) == HTTPDialogs::OK_ID)
 		{
 			bool clipboardError = true;
-			httpController.curlProgressArguments.clear();
-			for (const auto& [selected, httpTemplate] : std::views::zip(panel.osdd.selectedIndices, httpTemplates))
+			panel.httpController.curlProgressArguments.clear();
+			for (const auto& [selected, httpTemplate] : std::views::zip(osdd.selectedIndices, httpTemplates))
 			{
 				if (!selected)
 					continue;
@@ -405,7 +404,7 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 				{
 					if (arg.retention == HTTPArgumentRetention::Clipboard)
 					{
-						arg.value = panel.osdd.selectedText;
+						arg.value = osdd.selectedText;
 						break;
 					}
 				}
@@ -413,10 +412,9 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 				if (!panel.PrepareTemplateArguments(httpTemplate, clipboardError, true))
 					continue;
 
-				// TODO: send synchroactions for these, in order to have decoupling
-				httpController.ScheduleDownload(httpTemplate, true);
+				panel.httpController.ScheduleDownload(httpTemplate, true);
 			}
-			httpController.WaitDownloadsWrapper();
+			panel.httpController.WaitDownloadsWrapper();
 		}
 
 		return TRUE;
@@ -484,15 +482,8 @@ intptr_t HTTPEditorController::ProcessEventW(const ProcessEditorEventInfo* Info)
 			{
 				CURL* curl = editorData[Info->EditorID].curl;
 
-				std::shared_ptr<DldData> dldData;  // this needs to be done in order to not cause a deadlock
-				{
-					std::shared_lock lock(httpController.completedDownloadsMutex);
-					if (auto it = httpController.completedDownloads.find(curl); it != httpController.completedDownloads.end())
-						dldData = it->second;
-				}
-
-				if (dldData)
-					httpController.CleanupDownload(curl, dldData, false);
+				if (std::shared_ptr<DldData> dldData = panel.httpController.GetCompletedDownload(curl))
+					panel.httpController.CleanupDownload(curl, dldData, false);
 				editorData.erase(Info->EditorID);
 			}
 		} break;

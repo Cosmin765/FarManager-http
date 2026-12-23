@@ -1,7 +1,7 @@
 ﻿#include "HTTPViewerController.hpp"
 #include "HTTP.hpp"
 
-HTTPViewerController::HTTPViewerController(HTTPclass& panel, HTTPController& httpController): panel(panel), httpController(httpController) {}
+HTTPViewerController::HTTPViewerController(HTTPclass& panel): panel(panel) {}
 
 
 intptr_t HTTPViewerController::ProcessEventW(const ProcessViewerEventInfo* Info)
@@ -23,15 +23,8 @@ intptr_t HTTPViewerController::ProcessEventW(const ProcessViewerEventInfo* Info)
 			{
 				CURL* curl = viewerData[Info->ViewerID].curl;
 
-				std::shared_ptr<DldData> dldData;
-				{
-					std::shared_lock lock(httpController.completedDownloadsMutex);
-					if (auto it = httpController.completedDownloads.find(curl); it != httpController.completedDownloads.end())
-						dldData = it->second;
-				}
-
-				if (dldData)
-					httpController.CleanupDownload(curl, dldData, false);
+				if (std::shared_ptr<DldData> dldData = panel.httpController.GetCompletedDownload(curl))
+					panel.httpController.CleanupDownload(curl, dldData, false);
 				viewerData.erase(Info->ViewerID);
 			}
 		} break;

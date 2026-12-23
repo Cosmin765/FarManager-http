@@ -17,7 +17,7 @@ struct OpenViewerData
 class HTTPViewerController
 {
 public:
-	HTTPViewerController(HTTPclass& panel, HTTPController& httpController);
+	HTTPViewerController(HTTPclass& panel);
 	intptr_t ProcessEventW(const ProcessViewerEventInfo* Info);
 	void OpenViewer(const OpenViewerData& data);
 
@@ -28,5 +28,4 @@ private:
 	std::unordered_map<intptr_t, PanelDldData> viewerData;
 
 	HTTPclass& panel;
-	HTTPController& httpController;
 };

@@ -41,11 +41,10 @@ public:
 	intptr_t ProcessPanelEventW(const ProcessPanelEventInfo* Info);
 	intptr_t ProcessSynchroEventW(SynchroAction* event);
 	bool ProcessResponse(CURL* curl, std::shared_ptr<DldData> dldData);
-
-	// TODO: make these private again, if possible
 	bool DeserializeTemplateFromFile(const wchar_t* filename, HTTPTemplate& httpTemplate, bool verbose = true);
 	bool PrepareTemplateArguments(HTTPTemplate& httpTemplate, bool& clipboardError, bool skipClipboard = false);
 	void FireCancelDialog();
+	const std::vector<PluginPanelItem>& GetItems();
 
 private:
 	// Internals
@@ -64,12 +63,11 @@ public:
 	HTTPEditorController editorController;
 	HTTPViewerController viewerController;
 
-	// TODO: make these private again if possible
-	PluginPanel pp;
-	HTTPDialogs::OpenSelectionDialogData osdd;
+	std::atomic<bool> processingResponse = false;
 
 private:
 	HANDLE showingHeaders = CreateEvent({}, TRUE, FALSE, {});
+	PluginPanel pp;
 
 	static constexpr wchar_t EXTENSION[] = L".htmpl";
 	static constexpr size_t EXTENSION_LENGTH = std::size(EXTENSION) - 1;
