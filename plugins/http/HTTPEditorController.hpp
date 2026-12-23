@@ -4,6 +4,7 @@
 #include "structs.hpp"
 #include "dialogs.hpp"
 #include "local_util.hpp"
+#include "HTTPController.hpp"
 
 class HTTPclass;
 
@@ -18,7 +19,7 @@ struct OpenEditorData
 class HTTPEditorController
 {
 public:
-	HTTPEditorController(HTTPclass& panel);
+	HTTPEditorController(HTTPclass& panel, HTTPController& httpController);
 
 	int ProcessKey(const INPUT_RECORD* Rec);
 	intptr_t ProcessEventW(const ProcessEditorEventInfo* Info);
@@ -31,4 +32,5 @@ private:
 	std::unordered_map<intptr_t, PanelDldData> editorData;
 
 	HTTPclass& panel;
+	HTTPController& httpController;
 };

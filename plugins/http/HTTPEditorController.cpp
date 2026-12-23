@@ -1,7 +1,8 @@
 ﻿#include "HTTPEditorController.hpp"
 #include "HTTP.hpp"
 
-HTTPEditorController::HTTPEditorController(HTTPclass& panel) : panel(panel) {}
+// TODO: reduce dependency through synchro actions
+HTTPEditorController::HTTPEditorController(HTTPclass& panel, HTTPController& httpController) : panel(panel), httpController(httpController) {}
 
 static bool SelectNextHash(intptr_t editorId, bool forward = true)
 {
@@ -232,9 +233,9 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 
 	if (Key == VK_ESCAPE)
 	{
-		if (panel.dldInProgress)  // prevent editor from closing if arguments were forwarded
+		if (httpController.dldInProgress)  // prevent editor from closing if arguments were forwarded
 		{
-			if (!panel.dldShouldCancel)
+			if (!httpController.dldShouldCancel)
 				panel.FireCancelDialog();
 
 			return TRUE;
@@ -274,7 +275,7 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 
 	if (OnlyAnyShiftPressed && Key == VK_F4)
 	{
-		if (panel.dldInProgress)
+		if (httpController.dldInProgress)
 			return TRUE;
 
 		ExpandEditorSelection(currentlyOpenEditorId);
@@ -394,7 +395,7 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 		if (HTTPDialogs::OpenSelection().ShowDialogEx(panel.osdd) == HTTPDialogs::OK_ID)
 		{
 			bool clipboardError = true;
-			panel.curlProgressArguments.clear();
+			httpController.curlProgressArguments.clear();
 			for (const auto& [selected, httpTemplate] : std::views::zip(panel.osdd.selectedIndices, httpTemplates))
 			{
 				if (!selected)
@@ -412,9 +413,10 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 				if (!panel.PrepareTemplateArguments(httpTemplate, clipboardError, true))
 					continue;
 
-				panel.ScheduleDownload(httpTemplate, true);
+				// TODO: send synchroactions for these, in order to have decoupling
+				httpController.ScheduleDownload(httpTemplate, true);
 			}
-			panel.WaitDownloadsWrapper();
+			httpController.WaitDownloadsWrapper();
 		}
 
 		return TRUE;
@@ -484,13 +486,13 @@ intptr_t HTTPEditorController::ProcessEventW(const ProcessEditorEventInfo* Info)
 
 				std::shared_ptr<DldData> dldData;  // this needs to be done in order to not cause a deadlock
 				{
-					std::shared_lock lock(panel.completedDownloadsMutex);
-					if (auto it = panel.completedDownloads.find(curl); it != panel.completedDownloads.end())
+					std::shared_lock lock(httpController.completedDownloadsMutex);
+					if (auto it = httpController.completedDownloads.find(curl); it != httpController.completedDownloads.end())
 						dldData = it->second;
 				}
 
 				if (dldData)
-					panel.CleanupDownload(curl, dldData, false);
+					httpController.CleanupDownload(curl, dldData, false);
 				editorData.erase(Info->EditorID);
 			}
 		} break;

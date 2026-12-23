@@ -3,6 +3,8 @@
 #include "headers.hpp"
 #include "HTTPEditorController.hpp"
 #include "HTTPViewerController.hpp"
+#include "SynchroService.hpp"
+#include "HTTPController.hpp"
 #include "structs.hpp"
 #include "dialogs.hpp"
 
@@ -24,19 +26,10 @@ struct PluginPanel
 	std::unordered_set<string> AddedItems;
 };
 
-class HTTPclass;
-
-struct CurlProgressArgument
-{
-	HTTPclass* panel = nullptr;
-	CURL* curl = nullptr;
-};
-
 class HTTPclass
 {
 public:
 	HTTPclass();
-	~HTTPclass();
 
 	// Exports
 
@@ -47,18 +40,11 @@ public:
 	void DisplayInfo(const std::string& buffer);
 	intptr_t ProcessPanelEventW(const ProcessPanelEventInfo* Info);
 	intptr_t ProcessSynchroEventW(SynchroAction* event);
-
-	// send blocking event to synchro
-	void SendSynchroAction(const SynchroAction& event);
-	// send async event to synchro
-	void SendSynchroAction(std::unique_ptr<SynchroAction> event);
+	bool ProcessResponse(CURL* curl, std::shared_ptr<DldData> dldData);
 
 	// TODO: make these private again, if possible
 	bool DeserializeTemplateFromFile(const wchar_t* filename, HTTPTemplate& httpTemplate, bool verbose = true);
-	bool ScheduleDownload(HTTPTemplate& httpTemplate, bool edit = false);
-	void WaitDownloadsWrapper();
 	bool PrepareTemplateArguments(HTTPTemplate& httpTemplate, bool& clipboardError, bool skipClipboard = false);
-	void CleanupDownload(CURL* curl, std::shared_ptr<DldData> dldData, bool removeFile = true);
 	void FireCancelDialog();
 
 private:
@@ -72,25 +58,9 @@ private:
 	bool LoadTemplateItems();
 	bool PutOneFile(const string& srcPath, const PluginPanelItem& panelItem);
 
-	// obtains the value for the content-type header
-	// a call to ObtainHttpHeaders needs to be made before calling this function
-	ContentType GetHTTPContentType(CURL* curl);
-
-	void CurlPerformDaemon();
-	void WaitDownloads();
-	bool ProcessResponse(CURL* curl, std::shared_ptr<DldData> dldData);
-
 public:
-	std::shared_mutex downloadsInProgressMutex;
-	std::shared_mutex completedDownloadsMutex;
-	std::unordered_map<CURL*, std::shared_ptr<DldData>> downloadsInProgress;
-	std::unordered_map<CURL*, std::shared_ptr<DldData>> completedDownloads;
-	std::atomic<bool> dldShouldCancel = false;
-	std::atomic<bool> dldInProgress = false;
-	std::atomic<bool> processingResponse = false;
-	std::atomic<HANDLE> dldShouldRun = CreateEvent({}, TRUE, FALSE, {});
-	std::vector<std::unique_ptr<CurlProgressArgument>> curlProgressArguments;
 
+	HTTPController httpController;
 	HTTPEditorController editorController;
 	HTTPViewerController viewerController;
 
@@ -99,15 +69,7 @@ public:
 	HTTPDialogs::OpenSelectionDialogData osdd;
 
 private:
-	CURLM* curlm = nullptr;
-	HANDLE hCurlThread = NULL;
-	HANDLE hWaitThread = NULL;
-	HANDLE synchroActionExecuted = CreateEvent({}, TRUE, TRUE, {});
-	HANDLE synchroMutex = CreateMutex({}, FALSE, {});
 	HANDLE showingHeaders = CreateEvent({}, TRUE, FALSE, {});
-
-	// progress state
-	std::deque<std::pair<unsigned __int64, unsigned __int64>> dlEvents;
 
 	static constexpr wchar_t EXTENSION[] = L".htmpl";
 	static constexpr size_t EXTENSION_LENGTH = std::size(EXTENSION) - 1;
