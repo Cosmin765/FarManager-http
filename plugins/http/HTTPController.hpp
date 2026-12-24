@@ -22,45 +22,49 @@ public:
 	~HTTPController();
 
 	bool ScheduleDownload(HTTPTemplate& httpTemplate, bool edit = false);
-	void WaitDownloadsWrapper();
+	void WaitDownloads();
 	void CleanupDownload(CURL* curl, std::shared_ptr<DldData> dldData, bool removeFile = true);
-	void CancelDownload();
-	uint64_t GetCumulatedDownloadBytes() const;
-	size_t GetDownloadsCount() const;
+	void ResumeDownloads();
+	void PauseDownloads();
+	bool AreDownloadsPaused();
+	void CancelDownloads();
+	uint64_t GetCumulatedDownloadsBytes() const;
+	size_t GetDownloadsInProgressCount() const;
 	std::shared_ptr<DldData> GetOneDownload() const;
 	std::shared_ptr<DldData> GetCompletedDownload(CURL* curl) const;
+	uint64_t GetDownloadsSpeed() const; // returns b/s
+	bool ShouldDownloadsCancel() const;
+	bool AreDownloadsInProgress() const;
 
 	// obtains the value for the content-type header
 	// a call to ObtainHttpHeaders needs to be made before calling this function
 	ContentType GetHTTPContentType(CURL* curl);
 
+	friend int CurlProgressCallback(void* clientp, curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow);
+
 private:
 	void CurlPerformDaemon();
-	void WaitDownloads();
-
-public:
-	// TODO: make these private?
-
-	std::atomic<bool> dldShouldCancel = false;
-	std::atomic<bool> dldInProgress = false;
-	std::atomic<HANDLE> dldShouldRun = CreateEvent({}, TRUE, FALSE, {});
-	std::vector<std::unique_ptr<CurlProgressArgument>> curlProgressArguments;
-
-	// progress state
-	std::deque<std::pair<uint64_t, uint64_t>> dlEvents;
-
-	friend int CurlProgressCallback(void* clientp, curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow);
+	void WaitDownloadsThread();
+	void TrimDownloadEvents();
 
 private:
 	mutable std::shared_mutex downloadsInProgressMutex;
 	mutable std::shared_mutex completedDownloadsMutex;
 	std::unordered_map<CURL*, std::shared_ptr<DldData>> downloadsInProgress;
 	std::unordered_map<CURL*, std::shared_ptr<DldData>> completedDownloads;
+	std::unordered_map<CURL*, std::unique_ptr<CurlProgressArgument>> curlProgressArguments;
+
+	std::atomic<bool> dldShouldCancel = false;
+	std::atomic<bool> dldInProgress = false;
+	std::atomic<HANDLE> dldShouldRun = CreateEvent({}, TRUE, FALSE, {});
 
 	HANDLE hCurlThread = NULL;
 	HANDLE hWaitThread = NULL;
 
 	CURLM* curlm = nullptr;
+
+	// progress state
+	std::deque<std::pair<uint64_t, uint64_t>> dlEvents;
 
 	HTTPclass& panel;
 };

@@ -139,8 +139,10 @@ bool HTTPController::ScheduleDownload(HTTPTemplate& httpTemplate, bool edit)
 	curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, dldData->httpTemplate.skipVerifySSL ? 0L : 1L);
 	curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
 
-	auto& progressArg = curlProgressArguments.emplace_back(
-		std::make_unique<CurlProgressArgument>(CurlProgressArgument{ .httpController = this, .curl = curl }));
+	auto& progressArg = curlProgressArguments.insert_or_assign(
+		curl,
+		std::make_unique<CurlProgressArgument>(CurlProgressArgument{ .httpController = this, .curl = curl })
+		).first->second;
 	curl_easy_setopt(curl, CURLOPT_XFERINFODATA, progressArg.get());
 
 	switch (httpTemplate.verb)
@@ -215,10 +217,10 @@ bool HTTPController::ScheduleDownload(HTTPTemplate& httpTemplate, bool edit)
 	return true;
 }
 
-void HTTPController::WaitDownloads()
+void HTTPController::WaitDownloadsThread()
 {
 	dldShouldCancel = false;
-	SetEvent(dldShouldRun);
+	ResumeDownloads();
 
 	std::deque<std::pair<CURL*, std::shared_ptr<DldData>>> currentlyCompletedDownloads;
 
@@ -264,14 +266,17 @@ void HTTPController::WaitDownloads()
 	dldInProgress = false;
 }
 
-void HTTPController::WaitDownloadsWrapper()
+void HTTPController::TrimDownloadEvents()
 {
-	std::shared_lock lock(downloadsInProgressMutex);
-	if (downloadsInProgress.size() == 0)
-	{
+	auto microseconds = PsInfo.FSF->FarClock();
+	while (dlEvents.size() > 0 && microseconds - dlEvents.front().first > 1000000)
+		dlEvents.erase(dlEvents.begin());
+}
+
+void HTTPController::WaitDownloads()
+{
+	if (GetDownloadsInProgressCount() == 0)
 		return;
-	}
-	lock.unlock();
 
 	if (hWaitThread != NULL)
 	{
@@ -284,7 +289,7 @@ void HTTPController::WaitDownloadsWrapper()
 	hWaitThread = CreateThread({}, {}, [](void* data) -> DWORD
 		{
 			HTTPController* httpController = reinterpret_cast<HTTPController*>(data);
-			httpController->WaitDownloads();
+			httpController->WaitDownloadsThread();
 			return 0;
 		}, this, {}, {});
 
@@ -315,11 +320,30 @@ void HTTPController::CleanupDownload(CURL* curl, std::shared_ptr<DldData> dldDat
 		std::unique_lock lock(completedDownloadsMutex);
 		completedDownloads.erase(curl);
 	}
+	curlProgressArguments.erase(curl);
 	curl_easy_cleanup(curl);
 }
 
 
-void HTTPController::CancelDownload()
+void HTTPController::ResumeDownloads()
+{
+	SetEvent(dldShouldRun);
+}
+
+
+void HTTPController::PauseDownloads()
+{
+	ResetEvent(dldShouldRun);
+}
+
+
+bool HTTPController::AreDownloadsPaused()
+{
+	return WaitForSingleObject(dldShouldRun, 0) != WAIT_OBJECT_0;
+}
+
+
+void HTTPController::CancelDownloads()
 {
 	dldShouldCancel = true;
 	std::shared_lock lock(downloadsInProgressMutex);
@@ -332,7 +356,7 @@ void HTTPController::CancelDownload()
 	curl_multi_wakeup(curlm);
 }
 
-uint64_t HTTPController::GetCumulatedDownloadBytes() const
+uint64_t HTTPController::GetCumulatedDownloadsBytes() const
 {
 	uint64_t dlNowCum = 0;
 
@@ -345,11 +369,13 @@ uint64_t HTTPController::GetCumulatedDownloadBytes() const
 	return dlNowCum;
 }
 
-size_t HTTPController::GetDownloadsCount() const
+
+size_t HTTPController::GetDownloadsInProgressCount() const
 {
 	std::shared_lock lock(downloadsInProgressMutex);
 	return downloadsInProgress.size();
 }
+
 
 std::shared_ptr<DldData> HTTPController::GetOneDownload() const
 {
@@ -364,6 +390,27 @@ std::shared_ptr<DldData> HTTPController::GetCompletedDownload(CURL* curl) const
 	if (auto it = completedDownloads.find(curl); it != completedDownloads.end())
 		return it->second;
 	return nullptr;
+}
+
+
+bool HTTPController::ShouldDownloadsCancel() const
+{
+	return dldShouldCancel;
+}
+
+
+bool HTTPController::AreDownloadsInProgress() const
+{
+	return dldInProgress;
+}
+
+
+uint64_t HTTPController::GetDownloadsSpeed() const
+{
+	uint64_t dlSpeed = dlEvents.back().second;
+	if (dlEvents.size() >= 2)
+		dlSpeed = dlEvents.back().second - dlEvents.front().second;
+	return dlSpeed;
 }
 
 
@@ -415,14 +462,20 @@ void HTTPController::CurlPerformDaemon()
 			}
 		}
 		else
-			ResetEvent(dldShouldRun);
+		{
+			PauseDownloads();  // no more downloads running
+		}
 
 		// show progress
 		if (!dldShouldCancel)
 		{
 			// send event at most once every 100ms
 			if (dlEvents.size() == 0 || (PsInfo.FSF->FarClock() - dlEvents.back().first) > 100000)
+			{
+				TrimDownloadEvents();
+				dlEvents.push_back({ PsInfo.FSF->FarClock(), GetCumulatedDownloadsBytes() });
 				SynchroService::SendSynchroAction(SynchroActionType::SHOW_PROGRESS).Wait();
+			}
 		}
 
 		if (runningHandles != lastRunningHandles)

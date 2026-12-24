@@ -12,13 +12,6 @@ extern HANDLE PanelHandle;
 
 struct PluginPanel
 {
-	void clear()
-	{
-		Items.clear();
-		StringData.clear();
-		OwnerData.clear();
-	}
-
 	std::vector<PluginPanelItem> Items;
 	// Lists for stable item addresses
 	std::list<string> StringData;
@@ -40,6 +33,9 @@ public:
 	void DisplayInfo(const std::string& buffer);
 	intptr_t ProcessPanelEventW(const ProcessPanelEventInfo* Info);
 	intptr_t ProcessSynchroEventW(SynchroAction* event);
+
+	// Interface
+
 	bool ProcessResponse(CURL* curl, std::shared_ptr<DldData> dldData);
 	bool DeserializeTemplateFromFile(const wchar_t* filename, HTTPTemplate& httpTemplate, bool verbose = true);
 	bool PrepareTemplateArguments(HTTPTemplate& httpTemplate, bool& clipboardError, bool skipClipboard = false);

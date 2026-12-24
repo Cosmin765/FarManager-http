@@ -232,9 +232,9 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 
 	if (Key == VK_ESCAPE)
 	{
-		if (panel.httpController.dldInProgress)  // prevent editor from closing if arguments were forwarded
+		if (panel.httpController.AreDownloadsInProgress())  // prevent editor from closing if arguments were forwarded
 		{
-			if (!panel.httpController.dldShouldCancel)
+			if (!panel.httpController.ShouldDownloadsCancel())
 				panel.FireCancelDialog();
 
 			return TRUE;
@@ -274,7 +274,7 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 
 	if (OnlyAnyShiftPressed && Key == VK_F4)
 	{
-		if (panel.httpController.dldInProgress)
+		if (panel.httpController.AreDownloadsInProgress())
 			return TRUE;
 
 		ExpandEditorSelection(currentlyOpenEditorId);
@@ -394,7 +394,6 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 		if (HTTPDialogs::OpenSelection().ShowDialogEx(osdd) == HTTPDialogs::OK_ID)
 		{
 			bool clipboardError = true;
-			panel.httpController.curlProgressArguments.clear();
 			for (const auto& [selected, httpTemplate] : std::views::zip(osdd.selectedIndices, httpTemplates))
 			{
 				if (!selected)
@@ -414,7 +413,7 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 
 				panel.httpController.ScheduleDownload(httpTemplate, true);
 			}
-			panel.httpController.WaitDownloadsWrapper();
+			panel.httpController.WaitDownloads();
 		}
 
 		return TRUE;

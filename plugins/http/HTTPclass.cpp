@@ -385,15 +385,15 @@ void HTTPclass::DisplayInfo(const std::string& buffer)
 
 void HTTPclass::FireCancelDialog()
 {
-	ResetEvent(httpController.dldShouldRun);
+	httpController.PauseDownloads();
 	PsInfo.AdvControl(&MainGuid, ACTL_SETPROGRESSSTATE, TBPS_PAUSED, {});
 	PluginDialogBuilder Builder(PsInfo, MainGuid, ConfigDialogGuid, MCancelDownload, TEXT("Download_Cancel"), {}, {}, FDLG_WARNING);
 	Builder.AddOKCancel(MYes, MNo);
 	if (Builder.ShowDialog())
 	{
-		httpController.CancelDownload();
+		httpController.CancelDownloads();
 	}
-	SetEvent(httpController.dldShouldRun);  // allow the download thread to continue
+	httpController.ResumeDownloads();  // allow the download thread to continue
 }
 
 
@@ -406,7 +406,7 @@ const std::vector<PluginPanelItem>& HTTPclass::GetItems()
 int HTTPclass::ProcessKey(const INPUT_RECORD* Rec)
 {
 	if (Rec->EventType == MOUSE_EVENT)  // NOTE: mouse does not get passed through yet (https://api.farmanager.com/ru/exported_functions/processpanelinputw.html)
-		return httpController.dldInProgress; // don't handle if dlding
+		return httpController.AreDownloadsInProgress(); // don't handle if dlding
 
 	if (Rec->EventType != KEY_EVENT)
 		return FALSE;
@@ -421,10 +421,10 @@ int HTTPclass::ProcessKey(const INPUT_RECORD* Rec)
 
 	if (Key == VK_ESCAPE)
 	{
-		if (!httpController.dldInProgress)
+		if (!httpController.AreDownloadsInProgress())
 			return FALSE;
 
-		if (httpController.dldShouldCancel)
+		if (httpController.ShouldDownloadsCancel())
 			return FALSE;
 
 		if (processingResponse)
@@ -435,12 +435,11 @@ int HTTPclass::ProcessKey(const INPUT_RECORD* Rec)
 		return TRUE;
 	}
 
-	if (httpController.dldInProgress)
+	if (httpController.AreDownloadsInProgress())
 		return TRUE;  // don't handle any other event
 
 	if (OnlyAnyShiftPressed && Key == VK_F2)
 	{
-		httpController.curlProgressArguments.clear();
 		HTTPTemplate httpTemplate;
 		httpTemplate.verb = HTTPVerb::GET;
 		PluginDialogBuilder Builder(PsInfo, MainGuid, ConfigDialogGuid, MEphemeralGET, TEXT("Ephemeral_GET"));
@@ -455,13 +454,12 @@ int HTTPclass::ProcessKey(const INPUT_RECORD* Rec)
 		if (Builder.ShowDialog() && httpTemplate.url.size() > 0)
 			httpController.ScheduleDownload(httpTemplate, edit);
 
-		httpController.WaitDownloadsWrapper();
+		httpController.WaitDownloads();
 		return TRUE;
 	}
 
 	if (NonePressed && (Key == VK_F3 || Key == VK_F4 || Key == VK_F5))
 	{
-		httpController.curlProgressArguments.clear();
 		bool edit = Key == VK_F4;
 		bool headOnly = Key == VK_F5;
 
@@ -497,7 +495,7 @@ int HTTPclass::ProcessKey(const INPUT_RECORD* Rec)
 			}
 		}
 
-		httpController.WaitDownloadsWrapper();
+		httpController.WaitDownloads();
 		return TRUE;
 	}
 
@@ -735,14 +733,13 @@ intptr_t HTTPclass::ProcessPanelEventW(const ProcessPanelEventInfo* Info)
 			if (!HasHTTPPrefix(url_p))
 				return FALSE;
 
-			if (httpController.dldInProgress)
+			if (httpController.AreDownloadsInProgress())
 				return TRUE;
 
 			HTTPTemplate httpTemplate { .verb = HTTPVerb::GET, .url = url_p };
 
-			httpController.curlProgressArguments.clear();
 			httpController.ScheduleDownload(httpTemplate, true);
-			httpController.WaitDownloadsWrapper();
+			httpController.WaitDownloads();
 			PsInfo.PanelControl(this, FCTL_SETCMDLINE, {}, (void*)L"");
 			return TRUE;
 		}
@@ -783,21 +780,10 @@ intptr_t HTTPclass::ProcessSynchroEventW(SynchroAction* action)
 		} break;
 	case SynchroActionType::SHOW_PROGRESS:
 		{
-			if (WaitForSingleObject(httpController.dldShouldRun, 0) != WAIT_OBJECT_0)
+			if (httpController.AreDownloadsPaused())
 				break;  // discard the event
 
-			auto microseconds = PsInfo.FSF->FarClock();
-			uint64_t dlNowCum = httpController.GetCumulatedDownloadBytes();
-
-			// TODO: push into dlEvents from httpController directly
-			while (httpController.dlEvents.size() > 0 && microseconds - httpController.dlEvents.front().first > 1000000)
-				httpController.dlEvents.erase(httpController.dlEvents.begin());
-
-			httpController.dlEvents.push_back({ microseconds, dlNowCum });
-
-			uint64_t dlSpeed = httpController.dlEvents.back().second;
-			if (httpController.dlEvents.size() >= 2)
-				dlSpeed = httpController.dlEvents.back().second - httpController.dlEvents.front().second;
+			uint64_t dlSpeed = httpController.GetDownloadsSpeed();
 
 			string dlSpeedMsg;
 			if (dlSpeed < (1 << 10))
@@ -809,7 +795,7 @@ intptr_t HTTPclass::ProcessSynchroEventW(SynchroAction* action)
 			else
 				dlSpeedMsg = std::format(L"Speed {:.2f} Gb/s", (float)dlSpeed / (1 << 30));
 
-			if (httpController.GetDownloadsCount() == 1)
+			if (httpController.GetDownloadsInProgressCount() == 1)
 			{
 				auto currentDld = httpController.GetOneDownload();
 				const auto& dlnow = currentDld->dlnow;
@@ -847,7 +833,7 @@ intptr_t HTTPclass::ProcessSynchroEventW(SynchroAction* action)
 			else
 			{
 				// display downloads count
-				string msg = std::format(L"Executing in parallel {} requests", httpController.GetDownloadsCount());
+				string msg = std::format(L"Executing in parallel {} requests", httpController.GetDownloadsInProgressCount());
 
 				const wchar_t* MsgItems[]{ TEXT("Executing "), msg.c_str(), dlSpeedMsg.c_str() };
 				PsInfo.Message(&MainGuid, &DldInfoMsg, 0, TEXT("DldProgress"), MsgItems, std::size(MsgItems), 0);
@@ -872,7 +858,7 @@ bool HTTPclass::ProcessResponse(CURL* curl, std::shared_ptr<DldData> dldData)
 	const auto& curlCode = dldData->result;
 	if (curlCode != CURLE_OK)
 	{
-		if (curlCode != CURLE_ABORTED_BY_CALLBACK && !httpController.dldShouldCancel)
+		if (curlCode != CURLE_ABORTED_BY_CALLBACK && !httpController.ShouldDownloadsCancel())
 		{
 			SynchroService::SendSynchroAction(SynchroFunctionAction([=](void*)
 				{
