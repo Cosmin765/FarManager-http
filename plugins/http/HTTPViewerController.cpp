@@ -22,8 +22,14 @@ int HTTPViewerController::ProcessKey(const INPUT_RECORD* Rec)
 		OnlyAnyCtrlPressed = check_control(ControlState, any_ctrl_pressed),
 		AnyShiftAndAnyCtrlPressed = (ControlState & any_ctrl_pressed) && (ControlState & any_shift_pressed);
 
+	if (NonePressed && Key == VK_F6)
+	{
+		if (auto it = viewerData.find(currentlyOpenViewerId); it != viewerData.end())
+			f6PassData = it->second;
+		return FALSE;
+	}
 
-	return 0;
+	return FALSE;
 }
 
 
@@ -33,37 +39,23 @@ intptr_t HTTPViewerController::ProcessEventW(const ProcessViewerEventInfo* Info)
 	{
 	case VE_GOTFOCUS:
 		{
-			if (previouslyOpenedViewerId != Info->ViewerID &&
-				viewerData.contains(previouslyOpenedViewerId))
-			{
-				viewerData.erase(previouslyOpenedViewerId);
-				if (auto it = filenameByViewerId.find(previouslyOpenedViewerId); it != filenameByViewerId.end())
-				{
-					const auto& filename = it->second;
-					if (viewerIdByFilename.contains(filename))
-					{
-						viewerIdByFilename.erase(filename);
-					}
-					filenameByViewerId.erase(it);
-				}
-			}
-			previouslyOpenedViewerId = currentlyOpenViewerId;
 			currentlyOpenViewerId = Info->ViewerID;
 
-			const auto& filename = GetViewerFilename(currentlyOpenViewerId);
 			const auto& editorController = panel.editorController;
-			if (auto it = editorController.editorIdByFilename.find(filename);
-				it != editorController.editorIdByFilename.end())
+			bool sameFile = false;
+			try
 			{
-				intptr_t editorId = it->second;
-				if (auto it = editorController.editorData.find(editorId); it != editorController.editorData.end())
-				{
-					viewerData[currentlyOpenViewerId] = it->second;
-					// TODO: erase items from viewerIdByFilename
-					viewerIdByFilename[filename] = currentlyOpenViewerId;
-					filenameByViewerId[currentlyOpenViewerId] = filename;
-				}
+				const string& viewerFilename = GetViewerFilename(currentlyOpenViewerId);
+				const string& editorFilename = editorController.GetF6PassData().filename;
+				sameFile = std::filesystem::equivalent(viewerFilename, editorFilename);
 			}
+			catch (...) {}
+
+			if (!viewerData.contains(currentlyOpenViewerId) && sameFile)
+				viewerData[currentlyOpenViewerId] = editorController.GetF6PassData();
+
+			// TODO: add viewerId to set
+			/*ConvertNameToFull()*/
 		} break;
 	case VE_CLOSE:
 		{
@@ -77,11 +69,12 @@ intptr_t HTTPViewerController::ProcessEventW(const ProcessViewerEventInfo* Info)
 
 				if (std::shared_ptr<DldData> dldData = panel.httpController.GetCompletedDownload(curl))
 					panel.httpController.CleanupDownload(curl, dldData, false);
+
+				viewerData.erase(Info->ViewerID);
 			}
 		} break;
 	case VE_KILLFOCUS:
 		{
-			previouslyOpenedViewerId = currentlyOpenViewerId;
 			currentlyOpenViewerId = -1;
 		} break;
 	}
@@ -98,8 +91,6 @@ void HTTPViewerController::OpenViewer(const OpenData& data)
 	viewerIds.insert(viewerInfo.ViewerID);
 	viewerData[viewerInfo.ViewerID] = data;
 	viewerData[viewerInfo.ViewerID].infoBuffer = GetInfoBuffer(data.curl);
-	viewerIdByFilename[data.filename] = viewerInfo.ViewerID;
-	filenameByViewerId[viewerInfo.ViewerID] = data.filename;
 }
 
 
@@ -115,4 +106,10 @@ string HTTPViewerController::GetViewerFilename(intptr_t viewerId) const
 	string filename(requiredSize - 1, L'\0');
 	PsInfo.ViewerControl(viewerId, VCTL_GETFILENAME, requiredSize, filename.data());
 	return filename;
+}
+
+
+const OpenData& HTTPViewerController::GetF6PassData() const
+{
+	return f6PassData;
 }

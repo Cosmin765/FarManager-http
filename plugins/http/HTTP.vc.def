@@ -10,7 +10,6 @@ EXPORTS
   ProcessPanelInputW
   PutFilesW
   ProcessSynchroEventW
-  ProcessEditorInputW
   ProcessEditorEventW
   SetDirectoryW
   ProcessViewerEventW

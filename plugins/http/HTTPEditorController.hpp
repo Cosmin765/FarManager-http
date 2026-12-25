@@ -17,16 +17,14 @@ public:
 	intptr_t ProcessEventW(const ProcessEditorEventInfo* Info);
 	void OpenEditor(const OpenData& data);
 	string GetEditorFilename(intptr_t editorId) const;
-
-	// TODO: make these private
-	std::unordered_map<intptr_t, OpenData> editorData;
-	std::unordered_map<string, intptr_t> editorIdByFilename;
-	std::unordered_map<intptr_t, string> filenameByEditorId;
-	intptr_t previouslyOpenedEditorId = -1;
-
+	bool IsAnyEditorOpen() const;
+	const OpenData& GetF6PassData() const;
+	
 private:
 	intptr_t currentlyOpenEditorId = -1;
 	std::unordered_set<intptr_t> editorIds;
+	std::unordered_map<intptr_t, OpenData> editorData;
+	OpenData f6PassData;
 
 	HTTPDialogs::OpenSelectionDialogData osdd;
 

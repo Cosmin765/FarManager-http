@@ -238,6 +238,16 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 		}
 	}
 
+	if (panel.httpController.AreDownloadsInProgress())
+		return TRUE;  // don't handle any other event
+
+	if (NonePressed && Key == VK_F6)
+	{
+		if (auto it = editorData.find(currentlyOpenEditorId); it != editorData.end())
+			f6PassData = it->second;
+		return FALSE;
+	}
+
 	if (NonePressed && Key == VK_F5)
 	{
 		if (!editorIds.contains(currentlyOpenEditorId))
@@ -365,7 +375,7 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 				continue;
 
 			auto it = editorData.find(currentlyOpenEditorId);
-			bool foundInEditorData = it != editorData.end() && it->second.filename == httpTemplate.Filename;
+			bool foundInEditorData = it != editorData.end() && it->second.templateFilename == httpTemplate.Filename;
 			if (foundInEditorData && alreadySelected.size() == 0 || alreadySelected.contains(item.FileName))
 			{
 				osdd.selectedIndices.push_front(true);
@@ -426,22 +436,6 @@ intptr_t HTTPEditorController::ProcessEventW(const ProcessEditorEventInfo* Info)
 	{
 	case EE_GOTFOCUS:
 		{
-			if (IsHTTPEditor(Info->EditorID) &&
-				previouslyOpenedEditorId != Info->EditorID &&
-				editorData.contains(previouslyOpenedEditorId))
-			{
-				editorData.erase(previouslyOpenedEditorId);
-				if (auto it = filenameByEditorId.find(previouslyOpenedEditorId); it != filenameByEditorId.end())
-				{
-					const auto& filename = it->second;
-					if (editorIdByFilename.contains(filename))
-					{
-						editorIdByFilename.erase(filename);
-					}
-					filenameByEditorId.erase(it);
-				}
-			}
-			previouslyOpenedEditorId = currentlyOpenEditorId;
 			currentlyOpenEditorId = Info->EditorID;
 
 			KeyBarLabel kbl[3];
@@ -483,22 +477,19 @@ intptr_t HTTPEditorController::ProcessEventW(const ProcessEditorEventInfo* Info)
 			FarSetKeyBarTitles barTitles = { sizeof(FarSetKeyBarTitles), &kbt };
 			PsInfo.EditorControl(currentlyOpenEditorId, ECTL_SETKEYBAR, {}, &barTitles);
 
-			// TODO: debug this
 			// check if it is the case that the viewer was switched to an editor
 
-			const auto& filename = GetEditorFilename(currentlyOpenEditorId);
 			const auto& viewerController = panel.viewerController;
-			if (auto it = viewerController.viewerIdByFilename.find(filename);
-				it != viewerController.viewerIdByFilename.end())
+			bool sameFile = false;
+			try
 			{
-				intptr_t viewerId = it->second;
-				if (auto it = viewerController.viewerData.find(viewerId); it != viewerController.viewerData.end())
-				{
-					editorData[currentlyOpenEditorId] = it->second;
-					editorIdByFilename[filename] = currentlyOpenEditorId;
-					filenameByEditorId[currentlyOpenEditorId] = filename;
-				}
-			}
+				const string& editorFilename = GetEditorFilename(currentlyOpenEditorId);
+				const string& viewerFilename = viewerController.GetF6PassData().filename;
+				sameFile = std::filesystem::equivalent(editorFilename, viewerFilename);
+			} catch (...) {}
+
+			if (!editorData.contains(currentlyOpenEditorId) && sameFile)
+				editorData[currentlyOpenEditorId] = viewerController.GetF6PassData();
 
 		} break;
 	case EE_CLOSE:
@@ -513,11 +504,11 @@ intptr_t HTTPEditorController::ProcessEventW(const ProcessEditorEventInfo* Info)
 
 				if (std::shared_ptr<DldData> dldData = panel.httpController.GetCompletedDownload(curl))
 					panel.httpController.CleanupDownload(curl, dldData, false);
+				editorData.erase(Info->EditorID);
 			}
 		} break;
 	case EE_KILLFOCUS:
 		{
-			previouslyOpenedEditorId = currentlyOpenEditorId;
 			currentlyOpenEditorId = -1;
 		} break;
 	}
@@ -533,8 +524,6 @@ void HTTPEditorController::OpenEditor(const OpenData& data)
 	editorIds.insert(editorInfo.EditorID);
 	editorData[editorInfo.EditorID] = data;
 	editorData[editorInfo.EditorID].infoBuffer = GetInfoBuffer(data.curl);
-	editorIdByFilename[data.filename] = editorInfo.EditorID;
-	filenameByEditorId[editorInfo.EditorID] = data.filename;
 }
 
 
@@ -544,4 +533,16 @@ string HTTPEditorController::GetEditorFilename(intptr_t editorId) const
 	string filename(requiredSize - 1, L'\0');
 	PsInfo.EditorControl(editorId, ECTL_GETFILENAME, requiredSize, filename.data());
 	return filename;
+}
+
+
+bool HTTPEditorController::IsAnyEditorOpen() const
+{
+	return currentlyOpenEditorId != -1;
+}
+
+
+const OpenData& HTTPEditorController::GetF6PassData() const
+{
+	return f6PassData;
 }

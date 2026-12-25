@@ -16,16 +16,13 @@ public:
 	void OpenViewer(const OpenData& data);
 	bool IsAnyViewerOpen() const;
 	string GetViewerFilename(intptr_t viewerId) const;
-
-	// TODO: make these private
-	std::unordered_map<intptr_t, OpenData> viewerData;
-	std::unordered_map<string, intptr_t> viewerIdByFilename;
-	std::unordered_map<intptr_t, string> filenameByViewerId;
-	intptr_t previouslyOpenedViewerId = -1;
+	const OpenData& GetF6PassData() const;
 
 private:
-	std::unordered_set<intptr_t> viewerIds;
 	intptr_t currentlyOpenViewerId = -1;
+	std::unordered_set<intptr_t> viewerIds;
+	std::unordered_map<intptr_t, OpenData> viewerData;
+	OpenData f6PassData;
 
 	HTTPclass& panel;
 };

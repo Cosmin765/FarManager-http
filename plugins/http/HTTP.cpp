@@ -71,15 +71,6 @@ intptr_t WINAPI ProcessSynchroEventW(const ProcessSynchroEventInfo* Info)
 	return panel->ProcessSynchroEventW(action);
 }
 
-intptr_t WINAPI ProcessEditorInputW(const ProcessEditorInputInfo* Info)
-{
-	if (PanelHandle == INVALID_HANDLE_VALUE)
-		return FALSE;
-	if (Info->Rec.EventType != KEY_EVENT)
-		return FALSE;
-	return static_cast<HTTPclass*>(PanelHandle)->editorController.ProcessKey(&Info->Rec);
-}
-
 intptr_t WINAPI ProcessEditorEventW(const ProcessEditorEventInfo* Info)
 {
 	if (PanelHandle == INVALID_HANDLE_VALUE)
@@ -126,10 +117,17 @@ intptr_t WINAPI ProcessConsoleInputW(ProcessConsoleInputInfo* Info)
 		return 1;  // ignore the event
 	}
 
-	if (Rec.EventType == KEY_EVENT &&
-		panel->viewerController.IsAnyViewerOpen())
+	if (Rec.EventType == KEY_EVENT)
 	{
-		return panel->viewerController.ProcessKey(&Rec);
+		if (panel->viewerController.IsAnyViewerOpen())
+		{
+			return panel->viewerController.ProcessKey(&Rec);
+		}
+		else if (panel->editorController.IsAnyEditorOpen())
+		{
+			return panel->editorController.ProcessKey(&Rec);
+
+		}
 	}
 
 	return 0;
