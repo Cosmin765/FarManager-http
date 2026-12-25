@@ -43,6 +43,9 @@ void WINAPI GetOpenPanelInfoW(OpenPanelInfo* Info)
 
 intptr_t WINAPI ProcessPanelInputW(const ProcessPanelInputInfo* Info)
 {
+	// NOTE: mouse events are handled in ProcessConsoleInputW
+	if (Info->Rec.EventType != KEY_EVENT)
+		return FALSE;
 	return static_cast<HTTPclass*>(Info->hPanel)->ProcessKey(&Info->Rec);
 }
 
@@ -71,6 +74,8 @@ intptr_t WINAPI ProcessSynchroEventW(const ProcessSynchroEventInfo* Info)
 intptr_t WINAPI ProcessEditorInputW(const ProcessEditorInputInfo* Info)
 {
 	if (PanelHandle == INVALID_HANDLE_VALUE)
+		return FALSE;
+	if (Info->Rec.EventType != KEY_EVENT)
 		return FALSE;
 	return static_cast<HTTPclass*>(PanelHandle)->editorController.ProcessKey(&Info->Rec);
 }
@@ -102,4 +107,30 @@ HANDLE WINAPI OpenW(const struct OpenInfo *OInfo)
 	auto hPlugin = std::make_unique<HTTPclass>();
 	PanelHandle = hPlugin.release();
 	return PanelHandle;
+}
+
+intptr_t WINAPI ProcessConsoleInputW(ProcessConsoleInputInfo* Info)
+{
+	// this handles both mouse events that are not propagated normally,
+	// and viewer key processing which is not implemented in the core
+
+	if (PanelHandle == INVALID_HANDLE_VALUE)
+		return 0;
+
+	auto panel = static_cast<HTTPclass*>(PanelHandle);
+	const INPUT_RECORD& Rec = Info->Rec;
+
+	if (Rec.EventType == MOUSE_EVENT &&
+		panel->httpController.AreDownloadsInProgress())
+	{
+		return 1;  // ignore the event
+	}
+
+	if (Rec.EventType == KEY_EVENT &&
+		panel->viewerController.IsAnyViewerOpen())
+	{
+		return panel->viewerController.ProcessKey(&Rec);
+	}
+
+	return 0;
 }

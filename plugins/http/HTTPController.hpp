@@ -35,9 +35,6 @@ public:
 	uint64_t GetDownloadsSpeed() const; // returns b/s
 	bool ShouldDownloadsCancel() const;
 	bool AreDownloadsInProgress() const;
-
-	// obtains the value for the content-type header
-	// a call to ObtainHttpHeaders needs to be made before calling this function
 	ContentType GetHTTPContentType(CURL* curl);
 
 	friend int CurlProgressCallback(void* clientp, curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow);

@@ -251,10 +251,13 @@ struct DldData
 		: httpTemplate(std::move(_httpTemplate)), edit(_edit), url(std::move(_url)), wideUrl(std::move(_wideUrl)) {}
 };
 
-struct PanelDldData
+struct OpenData
 {
 	string filename;
+	string panelTitle;
 	CURL* curl;
+	string templateFilename;
+	std::string infoBuffer;
 };
 
 static bool test_StringSerializer()

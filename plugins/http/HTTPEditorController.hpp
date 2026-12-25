@@ -8,14 +8,6 @@
 
 class HTTPclass;
 
-struct OpenEditorData
-{
-	string tempFile;
-	string panelTitle;
-	CURL* curl;
-	string filename;
-};
-
 class HTTPEditorController
 {
 public:
@@ -23,13 +15,18 @@ public:
 
 	int ProcessKey(const INPUT_RECORD* Rec);
 	intptr_t ProcessEventW(const ProcessEditorEventInfo* Info);
-	void OpenEditor(const OpenEditorData& data);
+	void OpenEditor(const OpenData& data);
+	string GetEditorFilename(intptr_t editorId) const;
+
+	// TODO: make these private
+	std::unordered_map<intptr_t, OpenData> editorData;
+	std::unordered_map<string, intptr_t> editorIdByFilename;
+	std::unordered_map<intptr_t, string> filenameByEditorId;
+	intptr_t previouslyOpenedEditorId = -1;
 
 private:
 	intptr_t currentlyOpenEditorId = -1;
 	std::unordered_set<intptr_t> editorIds;
-	std::unordered_map<intptr_t, std::string> editorInfoBuffers;
-	std::unordered_map<intptr_t, PanelDldData> editorData;
 
 	HTTPDialogs::OpenSelectionDialogData osdd;
 

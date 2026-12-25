@@ -81,7 +81,7 @@ static int CurlProgressCallback(void* clientp, curl_off_t dltotal, curl_off_t dl
 	}
 	lock.unlock();
 
-	if (httpController->dldShouldCancel)
+	if (httpController->ShouldDownloadsCancel())
 		return 1; // non-zero aborts transfer
 	return 0; // continue
 }
@@ -467,7 +467,7 @@ void HTTPController::CurlPerformDaemon()
 		}
 
 		// show progress
-		if (!dldShouldCancel)
+		if (!ShouldDownloadsCancel())
 		{
 			// send event at most once every 100ms
 			if (dlEvents.size() == 0 || (PsInfo.FSF->FarClock() - dlEvents.back().first) > 100000)

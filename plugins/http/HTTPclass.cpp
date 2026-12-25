@@ -273,6 +273,7 @@ bool HTTPclass::PutFiles(const std::span<const PluginPanelItem> Files, const wch
 	return true;
 }
 
+
 bool HTTPclass::DeserializeTemplateFromFile(const wchar_t* filename, HTTPTemplate& httpTemplate, bool verbose)
 {
 	string Filename = filename;
@@ -383,6 +384,7 @@ void HTTPclass::DisplayInfo(const std::string& buffer)
 	PsInfo.Editor(headersFilepath, headersFilepath, 0, 0, -1, -1, EF_NONMODAL | EF_ENABLE_F6 | EF_DELETEONLYFILEONCLOSE | EF_IMMEDIATERETURN | EF_LOCKED, 1, 1, CP_DEFAULT);
 }
 
+
 void HTTPclass::FireCancelDialog()
 {
 	httpController.PauseDownloads();
@@ -405,12 +407,6 @@ const std::vector<PluginPanelItem>& HTTPclass::GetItems()
 
 int HTTPclass::ProcessKey(const INPUT_RECORD* Rec)
 {
-	if (Rec->EventType == MOUSE_EVENT)  // NOTE: mouse does not get passed through yet (https://api.farmanager.com/ru/exported_functions/processpanelinputw.html)
-		return httpController.AreDownloadsInProgress(); // don't handle if dlding
-
-	if (Rec->EventType != KEY_EVENT)
-		return FALSE;
-
 	const auto Key = Rec->Event.KeyEvent.wVirtualKeyCode;
 	const auto ControlState = Rec->Event.KeyEvent.dwControlKeyState;
 
@@ -936,24 +932,21 @@ bool HTTPclass::ProcessResponse(CURL* curl, std::shared_ptr<DldData> dldData)
 			if (dldData->httpTemplate.skipVerifySSL)
 				panelTitle = TEXT("[INSECURE] ") + panelTitle;
 
+			OpenData openData{
+				.filename = dldData->tempFile,
+				.panelTitle = panelTitle,
+				.curl = curl,
+				.templateFilename = dldData->httpTemplate.Filename
+			};
+
 			// open response buffer in viewer/editor
 			if (dldData->edit)
 			{
-				editorController.OpenEditor(OpenEditorData{
-					.tempFile = dldData->tempFile,
-					.panelTitle = panelTitle,
-					.curl = curl,
-					.filename = dldData->httpTemplate.Filename
-					});
+				editorController.OpenEditor(openData);
 			}
 			else
 			{
-				viewerController.OpenViewer(OpenViewerData{
-					.tempFile = dldData->tempFile,
-					.panelTitle = panelTitle,
-					.curl = curl,
-					.filename = dldData->httpTemplate.Filename
-					});
+				viewerController.OpenViewer(openData);
 			}
 		})).Wait();
 
