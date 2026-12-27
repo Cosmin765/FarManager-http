@@ -3,125 +3,6 @@
 
 HTTPEditorController::HTTPEditorController(HTTPclass& panel) : panel(panel) {}
 
-static bool SelectNextHash(intptr_t editorId, bool forward = true)
-{
-	EditorGetString egs = { .StructSize = sizeof(EditorGetString), .StringNumber = -1 };
-	EditorInfo editorInfo = { sizeof(EditorInfo) };
-
-	PsInfo.EditorControl(editorId, ECTL_GETINFO, {}, &editorInfo);
-
-	intptr_t validStart = editorInfo.CurPos, validEnd = editorInfo.CurPos;
-	intptr_t CurLine = editorInfo.CurLine;
-
-	auto found_hash = [&]() { return validEnd - validStart >= 32; };
-
-	do
-	{
-		PsInfo.EditorControl(editorId, ECTL_GETSTRING, NULL, &egs);
-
-		if (!egs.StringText)
-			return false;
-
-		const bool selectionExists = egs.SelStart != -1;
-
-		if (forward)
-		{
-			if (selectionExists)
-				validStart = egs.SelEnd;
-
-			// if cursor is on the hash, move it at the beginning
-			while (validStart > 0 && IsHexadecimal(egs.StringText[validStart]))
-				--validStart;
-			validEnd = validStart;
-
-			while (validEnd < egs.StringLength)
-			{
-				if (IsHexadecimal(egs.StringText[validEnd]))
-				{
-					++validEnd;
-				}
-				else
-				{
-					if (found_hash())
-						break;
-					++validEnd;
-					validStart = validEnd;
-				}
-			}
-
-			if (found_hash())
-				break;
-
-			egs.StringNumber = ++CurLine;
-			validStart = validEnd = 0;
-		}
-		else
-		{
-			if (validEnd == -1)
-				validEnd = egs.StringLength - 1;
-			else if (selectionExists)
-				validEnd = egs.SelStart;
-
-			if (validEnd > 0 && IsHexadecimal(egs.StringText[validEnd - 1]))
-			{
-				// if cursor is on the hash, move it at the end
-				while (validEnd < egs.StringLength && IsHexadecimal(egs.StringText[validEnd]))
-					++validEnd;
-			}
-			validStart = validEnd;
-
-			while (validStart > 0)
-			{
-				if (IsHexadecimal(egs.StringText[validStart - 1]))
-				{
-					--validStart;
-				}
-				else
-				{
-					if (found_hash())
-						break;
-					--validStart;
-					validEnd = validStart;
-				}
-			}
-
-			if (found_hash())
-				break;
-
-			egs.StringNumber = --CurLine;
-			validEnd = -1;  // set it to the end of the previous line
-		}
-	}
-	while (CurLine >= 0 && CurLine < editorInfo.TotalLines);
-
-	if (!found_hash())
-		return false;
-
-	EditorSetPosition esp = {
-		.StructSize = sizeof(EditorSetPosition),
-		.CurLine = CurLine,
-		.CurPos = forward ? validEnd : validStart,
-		.CurTabPos = -1,
-		.TopScreenLine = -1,
-		.LeftPos = -1,
-		.Overtype = -1,
-	};
-
-	EditorSelect editorSelect = {
-		.StructSize = sizeof(EditorSelect),
-		.BlockType = BTYPE_STREAM,
-		.BlockStartLine = CurLine,
-		.BlockStartPos = validStart,
-		.BlockWidth = validEnd - validStart,
-		.BlockHeight = 1,
-	};
-
-	PsInfo.EditorControl(editorId, ECTL_SELECT, {}, &editorSelect);
-	PsInfo.EditorControl(editorId, ECTL_SETPOSITION, {}, &esp);
-	PsInfo.EditorControl(editorId, ECTL_REDRAW, {}, {});
-
-	return true;
-}
 
 static bool ExpandEditorSelection(intptr_t editorId, bool skipIfSelected = true)
 {
@@ -199,22 +80,6 @@ static bool ExpandEditorSelection(intptr_t editorId, bool skipIfSelected = true)
 	return true;
 }
 
-static bool IsHTTPEditor(intptr_t editorId)
-{
-	intptr_t requiredSize = PsInfo.EditorControl(editorId, ECTL_GETTITLE, 0, NULL);
-	string title;
-	title.resize(requiredSize);
-	PsInfo.EditorControl(editorId, ECTL_GETTITLE, requiredSize, title.data());
-
-	string_view titleView{ title.c_str() };
-
-	constexpr string_view insecurePrefix = L"[INSECURE] ";
-	if (titleView.starts_with(insecurePrefix))
-		titleView.remove_prefix(insecurePrefix.size());
-
-	return HasHTTPPrefix(titleView.data(), titleView.size());
-}
-
 int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 {
 	const auto Key = Rec->Event.KeyEvent.wVirtualKeyCode;
@@ -243,28 +108,28 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 
 	if (NonePressed && Key == VK_F6)
 	{
-		if (auto it = editorData.find(currentlyOpenEditorId); it != editorData.end())
+		if (auto it = dataItems.find(currentlyOpenId); it != dataItems.end())
 			f6PassData = it->second;
 		return FALSE;
 	}
 
 	if (NonePressed && Key == VK_F5)
 	{
-		if (!editorIds.contains(currentlyOpenEditorId))
+		if (!ids.contains(currentlyOpenId))
 			return FALSE;
 
-		if (!editorData.contains(currentlyOpenEditorId))
+		if (!dataItems.contains(currentlyOpenId))
 			return FALSE;
 
 		// show response headers
-		panel.DisplayInfo(editorData[currentlyOpenEditorId].infoBuffer);
+		panel.DisplayInfo(dataItems[currentlyOpenId].infoBuffer);
 		return TRUE;
 	}
 
 	if (OnlyAnyShiftPressed && (Key == VK_F3 || Key == VK_RETURN))
 	{
 		if (Rec->Event.KeyEvent.bKeyDown)
-			ExpandEditorSelection(currentlyOpenEditorId, false);
+			ExpandEditorSelection(currentlyOpenId, false);
 
 		return TRUE;
 	}
@@ -274,7 +139,8 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 		if (Rec->Event.KeyEvent.bKeyDown)
 		{
 			bool forward = OnlyAnyCtrlPressed;
-			SelectNextHash(currentlyOpenEditorId, forward);
+			fileBuffer.SetEditorId(currentlyOpenId);
+			SelectNextHash(&fileBuffer, forward);
 		}
 		return TRUE;
 	}
@@ -284,60 +150,11 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 		if (panel.httpController.AreDownloadsInProgress())
 			return TRUE;
 
-		ExpandEditorSelection(currentlyOpenEditorId);
+		ExpandEditorSelection(currentlyOpenId);
 
 		// retrieve the selected text in order to forward it as the clipboard argument
-		EditorInfo editorInfo = { sizeof(EditorInfo) };
-		PsInfo.EditorControl(currentlyOpenEditorId, ECTL_GETINFO, NULL, &editorInfo);
-		auto CurLine = editorInfo.CurLine;
-		auto TotalLines = editorInfo.TotalLines;
 
-		std::unordered_map<std::intptr_t, int> lineNumbers = { { CurLine, 0 } };
-
-		EditorGetString egs = { sizeof(EditorGetString) };
-
-		osdd.selectedText.clear();
-
-		while (lineNumbers.size() > 0)
-		{
-			// SelStart = -1 means that there is no selection
-			// SelEnd = -1 means that the selection exceeds current line
-
-			auto [StringNumber, direction] = *lineNumbers.begin();
-			egs.StringNumber = StringNumber;
-			lineNumbers.erase(lineNumbers.begin());
-
-			PsInfo.EditorControl(currentlyOpenEditorId, ECTL_GETSTRING, NULL, &egs);
-
-			if (egs.SelStart == -1 || !egs.StringText)
-				continue;
-
-			// extract line selection
-			std::span<const wchar_t> StringBuffer(egs.StringText, egs.StringLength);
-			string LineSelection;
-			if (egs.SelEnd != -1)
-			{
-				const auto& selectedStringBuffer = StringBuffer.subspan(egs.SelStart, egs.SelEnd - egs.SelStart);
-				LineSelection = string(selectedStringBuffer.data(), selectedStringBuffer.size());
-			}
-			else
-			{
-				const auto& selectedStringBuffer = StringBuffer.subspan(egs.SelStart);
-				LineSelection = string(selectedStringBuffer.data(), selectedStringBuffer.size()) + egs.StringEOL;
-			}
-
-			// figure out where to add the line content
-			if (direction == -1)
-				osdd.selectedText = LineSelection + osdd.selectedText;
-			else if (direction == 1 || direction == 0)
-				osdd.selectedText = osdd.selectedText + LineSelection;
-
-			// traverse adjacent lines if needed
-			if ((direction == -1 || direction == 0) && StringNumber > 0)
-				lineNumbers.insert({ StringNumber - 1, -1 });
-			if ((direction == 1 || direction == 0) && StringNumber < TotalLines - 1)
-				lineNumbers.insert({ StringNumber + 1, 1 });
-		}
+		osdd.selectedText = GetSelectedText();
 
 		std::deque<HTTPTemplate> httpTemplates;
 
@@ -374,8 +191,8 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 			if (!hasClipboardArg)
 				continue;
 
-			auto it = editorData.find(currentlyOpenEditorId);
-			bool foundInEditorData = it != editorData.end() && it->second.templateFilename == httpTemplate.Filename;
+			auto it = dataItems.find(currentlyOpenId);
+			bool foundInEditorData = it != dataItems.end() && it->second.templateFilename == httpTemplate.Filename;
 			if (foundInEditorData && alreadySelected.size() == 0 || alreadySelected.contains(item.FileName))
 			{
 				osdd.selectedIndices.push_front(true);
@@ -436,38 +253,48 @@ intptr_t HTTPEditorController::ProcessEventW(const ProcessEditorEventInfo* Info)
 	{
 	case EE_GOTFOCUS:
 		{
-			currentlyOpenEditorId = Info->EditorID;
+			currentlyOpenId = Info->EditorID;
+
+			// check if it is the case that the viewer was switched to an editor
+			const auto& viewerController = panel.viewerController;
+			bool sameFile = false;
+			try
+			{
+				const string& editorFilename = GetFilename(currentlyOpenId);
+				const string& viewerFilename = viewerController.GetF6PassData().filename;
+				sameFile = std::filesystem::equivalent(editorFilename, viewerFilename);
+			}
+			catch (...) {}
+
+			if (!dataItems.contains(currentlyOpenId) && sameFile)
+				dataItems[currentlyOpenId] = viewerController.GetF6PassData();
 
 			KeyBarLabel kbl[3];
 			kbl[0] = {
-				.Key = {
-					.VirtualKeyCode = VK_F5,
-					.ControlKeyState = 0,
-			},
-			.Text = GetMsg(MInfo),
-			.LongText = GetMsg(MInfo),
+				.Key = { .VirtualKeyCode = VK_F5, .ControlKeyState = 0 },
+				.Text = GetMsg(MInfo),
+				.LongText = GetMsg(MInfo),
 			};
 			kbl[1] = {
-				.Key = {
-					.VirtualKeyCode = VK_F4,
-					.ControlKeyState = SHIFT_PRESSED,
-			},
-			.Text = GetMsg(MRequest),
-			.LongText = GetMsg(MRequest),
+				.Key = { .VirtualKeyCode = VK_F4, .ControlKeyState = SHIFT_PRESSED },
+				.Text = GetMsg(MRequest),
+				.LongText = GetMsg(MRequest),
 			};
 			kbl[2] = {
-				.Key = {
-					.VirtualKeyCode = VK_F3,
-					.ControlKeyState = SHIFT_PRESSED,
-			},
-			.Text = GetMsg(MSelect),
-			.LongText = GetMsg(MSelect),
+				.Key = { .VirtualKeyCode = VK_F3, .ControlKeyState = SHIFT_PRESSED },
+				.Text = GetMsg(MSelect),
+				.LongText = GetMsg(MSelect),
 			};
 			KeyBarTitles kbt;
-			if (IsHTTPEditor(currentlyOpenEditorId))
+
+			string title;
+			if (auto it = dataItems.find(currentlyOpenId); it != dataItems.end())
+				title = it->second.panelTitle;
+
+			if (panel.httpController.IsHTTPTitle(title))
 			{
 				kbt = { ARRAYSIZE(kbl), kbl };
-				editorIds.insert(currentlyOpenEditorId);
+				ids.insert(currentlyOpenId);
 			}
 			else
 			{
@@ -475,41 +302,27 @@ intptr_t HTTPEditorController::ProcessEventW(const ProcessEditorEventInfo* Info)
 				kbt = KeyBarTitles{ ARRAYSIZE(kbl) - 1, kbl + 1 };
 			}
 			FarSetKeyBarTitles barTitles = { sizeof(FarSetKeyBarTitles), &kbt };
-			PsInfo.EditorControl(currentlyOpenEditorId, ECTL_SETKEYBAR, {}, &barTitles);
-
-			// check if it is the case that the viewer was switched to an editor
-
-			const auto& viewerController = panel.viewerController;
-			bool sameFile = false;
-			try
-			{
-				const string& editorFilename = GetEditorFilename(currentlyOpenEditorId);
-				const string& viewerFilename = viewerController.GetF6PassData().filename;
-				sameFile = std::filesystem::equivalent(editorFilename, viewerFilename);
-			} catch (...) {}
-
-			if (!editorData.contains(currentlyOpenEditorId) && sameFile)
-				editorData[currentlyOpenEditorId] = viewerController.GetF6PassData();
+			PsInfo.EditorControl(currentlyOpenId, ECTL_SETKEYBAR, {}, &barTitles);
 
 		} break;
 	case EE_CLOSE:
 		{
-			if (!editorIds.contains(Info->EditorID))
+			if (!ids.contains(Info->EditorID))
 				break;
-			editorIds.erase(Info->EditorID);
+			ids.erase(Info->EditorID);
 
-			if (editorData.contains(Info->EditorID))
+			if (dataItems.contains(Info->EditorID))
 			{
-				CURL* curl = editorData[Info->EditorID].curl;
+				CURL* curl = dataItems[Info->EditorID].curl;
 
 				if (std::shared_ptr<DldData> dldData = panel.httpController.GetCompletedDownload(curl))
 					panel.httpController.CleanupDownload(curl, dldData, false);
-				editorData.erase(Info->EditorID);
+				dataItems.erase(Info->EditorID);
 			}
 		} break;
 	case EE_KILLFOCUS:
 		{
-			currentlyOpenEditorId = -1;
+			currentlyOpenId = -1;
 		} break;
 	}
 
@@ -521,13 +334,13 @@ void HTTPEditorController::OpenEditor(const OpenData& data)
 	PsInfo.Editor(data.filename.c_str(), data.panelTitle.c_str(), 0, 0, -1, -1, EF_NONMODAL | EF_ENABLE_F6 | EF_DELETEONLYFILEONCLOSE | EF_IMMEDIATERETURN | EF_LOCKED, 1, 1, CP_DEFAULT);
 	EditorInfo editorInfo = { sizeof(EditorInfo) };
 	PsInfo.EditorControl(CURRENT_EDITOR, ECTL_GETINFO, {}, &editorInfo);
-	editorIds.insert(editorInfo.EditorID);
-	editorData[editorInfo.EditorID] = data;
-	editorData[editorInfo.EditorID].infoBuffer = GetInfoBuffer(data.curl);
+	ids.insert(editorInfo.EditorID);
+	dataItems[editorInfo.EditorID] = data;
+	dataItems[editorInfo.EditorID].infoBuffer = panel.httpController.GetInfoBuffer(data.curl);
 }
 
 
-string HTTPEditorController::GetEditorFilename(intptr_t editorId) const
+string HTTPEditorController::GetFilename(intptr_t editorId) const
 {
 	intptr_t requiredSize = PsInfo.EditorControl(editorId, ECTL_GETFILENAME, {}, {});
 	string filename(requiredSize - 1, L'\0');
@@ -538,11 +351,70 @@ string HTTPEditorController::GetEditorFilename(intptr_t editorId) const
 
 bool HTTPEditorController::IsAnyEditorOpen() const
 {
-	return currentlyOpenEditorId != -1;
+	return currentlyOpenId != -1;
 }
 
 
 const OpenData& HTTPEditorController::GetF6PassData() const
 {
 	return f6PassData;
+}
+
+
+string HTTPEditorController::GetSelectedText() const
+{
+	EditorInfo editorInfo = { sizeof(EditorInfo) };
+	PsInfo.EditorControl(currentlyOpenId, ECTL_GETINFO, NULL, &editorInfo);
+
+	auto CurLine = editorInfo.CurLine;
+	auto TotalLines = editorInfo.TotalLines;
+
+	std::unordered_map<std::intptr_t, int> lineNumbers = { { CurLine, 0 } };
+
+	EditorGetString egs = { sizeof(EditorGetString) };
+
+	string selectedText;
+
+	while (lineNumbers.size() > 0)
+	{
+		// SelStart = -1 means that there is no selection
+		// SelEnd = -1 means that the selection exceeds current line
+
+		auto [StringNumber, direction] = *lineNumbers.begin();
+		egs.StringNumber = StringNumber;
+		lineNumbers.erase(lineNumbers.begin());
+
+		PsInfo.EditorControl(currentlyOpenId, ECTL_GETSTRING, NULL, &egs);
+
+		if (egs.SelStart == -1 || !egs.StringText)
+			continue;
+
+		// extract line selection
+		std::span<const wchar_t> StringBuffer(egs.StringText, egs.StringLength);
+		string LineSelection;
+		if (egs.SelEnd != -1)
+		{
+			const auto& selectedStringBuffer = StringBuffer.subspan(egs.SelStart, egs.SelEnd - egs.SelStart);
+			LineSelection = string(selectedStringBuffer.data(), selectedStringBuffer.size());
+		}
+		else
+		{
+			const auto& selectedStringBuffer = StringBuffer.subspan(egs.SelStart);
+			LineSelection = string(selectedStringBuffer.data(), selectedStringBuffer.size()) + egs.StringEOL;
+		}
+
+		// figure out where to add the line content
+		if (direction == -1)
+			selectedText = LineSelection + selectedText;
+		else if (direction == 1 || direction == 0)
+			selectedText = selectedText + LineSelection;
+
+		// traverse adjacent lines if needed
+		if ((direction == -1 || direction == 0) && StringNumber > 0)
+			lineNumbers.insert({ StringNumber - 1, -1 });
+		if ((direction == 1 || direction == 0) && StringNumber < TotalLines - 1)
+			lineNumbers.insert({ StringNumber + 1, 1 });
+	}
+
+	return selectedText;
 }

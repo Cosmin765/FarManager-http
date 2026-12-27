@@ -2,9 +2,6 @@
 
 #include "headers.hpp"
 
-extern PluginStartupInfo PsInfo;
-extern FarStandardFunctions FSF;
-
 const wchar_t* GetMsg(int MsgId);
 
 intptr_t BasicErrorMessage(std::initializer_list<const wchar_t*> items, int buttonsCount = 1);
@@ -38,12 +35,6 @@ static constexpr auto
 
 bool check_control(unsigned const ControlState, unsigned const Mask);
 
-bool isValidJSON(const std::string& i);
-
-std::vector<std::pair<std::string, std::string>> GetAllHeaders(CURL* curl);
-
-std::string GetInfoBuffer(CURL* curl);
-
-bool HasHTTPPrefix(const wchar_t* str, size_t strSize = -1);
+bool IsValidJSON(const std::string& i);
 
 bool IsHexadecimal(wchar_t c);

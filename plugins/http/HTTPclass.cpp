@@ -726,7 +726,7 @@ intptr_t HTTPclass::ProcessPanelEventW(const ProcessPanelEventInfo* Info)
 			url_p = FSF.LTrim(url_p);
 			url_p = FSF.RTrim(url_p);
 			
-			if (!HasHTTPPrefix(url_p))
+			if (!httpController.HasHTTPPrefix(url_p))
 				return FALSE;
 
 			if (httpController.AreDownloadsInProgress())
@@ -870,7 +870,7 @@ bool HTTPclass::ProcessResponse(CURL* curl, std::shared_ptr<DldData> dldData)
 	{
 		SynchroService::SendSynchroAction(SynchroFunctionAction([=](void*)
 			{
-				DisplayInfo(GetInfoBuffer(curl));
+				DisplayInfo(httpController.GetInfoBuffer(curl));
 				httpController.CleanupDownload(curl, dldData);
 			})).Wait(); // execute sync
 

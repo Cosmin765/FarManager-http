@@ -32,3 +32,6 @@
 
 using string = std::wstring;
 using string_view = std::wstring_view;
+
+extern PluginStartupInfo PsInfo;
+extern FarStandardFunctions FSF;

@@ -35,7 +35,12 @@ public:
 	uint64_t GetDownloadsSpeed() const; // returns b/s
 	bool ShouldDownloadsCancel() const;
 	bool AreDownloadsInProgress() const;
-	ContentType GetHTTPContentType(CURL* curl);
+
+	static ContentType GetHTTPContentType(CURL* curl);
+	static std::vector<std::pair<std::string, std::string>> GetAllHeaders(CURL* curl);
+	static std::string GetInfoBuffer(CURL* curl);
+	static bool HasHTTPPrefix(const wchar_t* str, size_t strSize = -1);
+	static bool IsHTTPTitle(const string& title);
 
 	friend int CurlProgressCallback(void* clientp, curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow);
 

@@ -15,13 +15,13 @@ public:
 	intptr_t ProcessEventW(const ProcessViewerEventInfo* Info);
 	void OpenViewer(const OpenData& data);
 	bool IsAnyViewerOpen() const;
-	string GetViewerFilename(intptr_t viewerId) const;
+	string GetFilename(intptr_t viewerId) const;
 	const OpenData& GetF6PassData() const;
 
 private:
-	intptr_t currentlyOpenViewerId = -1;
-	std::unordered_set<intptr_t> viewerIds;
-	std::unordered_map<intptr_t, OpenData> viewerData;
+	intptr_t currentlyOpenId = -1;
+	std::unordered_set<intptr_t> ids;
+	std::unordered_map<intptr_t, OpenData> dataItems;
 	OpenData f6PassData;
 
 	HTTPclass& panel;

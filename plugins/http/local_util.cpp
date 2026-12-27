@@ -6,10 +6,12 @@ const wchar_t* GetMsg(int MsgId)
 	return PsInfo.GetMsg(&MainGuid, MsgId);
 }
 
+
 intptr_t BasicErrorMessage(std::initializer_list<const wchar_t*> items, int buttonsCount)
 {
 	return PsInfo.Message(&MainGuid, NULL, FMSG_WARNING, L"Error", items.begin(), items.size(), buttonsCount);
 }
+
 
 std::string WideCharToMultiByte(const wchar_t* unicode, uint32_t codePage)
 {
@@ -20,10 +22,12 @@ std::string WideCharToMultiByte(const wchar_t* unicode, uint32_t codePage)
 	return str;
 }
 
+
 std::string WideCharToMultiByte(const string& unicode, uint32_t codePage)
 {
 	return WideCharToMultiByte(unicode.c_str(), codePage);
 }
+
 
 string MultiByteToWideChar(const char* ansi, uint32_t codePage)
 {
@@ -34,15 +38,18 @@ string MultiByteToWideChar(const char* ansi, uint32_t codePage)
 	return wideStr;
 }
 
+
 string MultiByteToWideChar(const std::string& ansi, uint32_t codePage)
 {
 	return MultiByteToWideChar(ansi.c_str(), codePage);
 }
 
+
 void LocalFreeDeleter::operator()(wchar_t* p) const
 {
 	if (p) LocalFree(p);
 }
+
 
 WinErrorPtr LastWinAPIError()
 {
@@ -54,10 +61,12 @@ WinErrorPtr LastWinAPIError()
 	return WinErrorPtr(errorMessage);
 }
 
+
 const wchar_t* NullToEmpty(const wchar_t* Str)
 {
 	return Str? Str : L"";
 }
+
 
 bool GetTempPathWithExtension(wchar_t* buffer, size_t bufferChars, const wchar_t* extension, const wchar_t* prefixString)
 {
@@ -83,6 +92,7 @@ bool GetTempPathWithExtension(wchar_t* buffer, size_t bufferChars, const wchar_t
 	return true;
 }
 
+
 bool check_control(unsigned const ControlState, unsigned const Mask)
 {
 	constexpr auto ValidMask = any_ctrl_pressed | any_alt_pressed | any_shift_pressed;
@@ -93,7 +103,8 @@ bool check_control(unsigned const ControlState, unsigned const Mask)
 	return ((FilteredControlState & Mask) || !Mask) && !(FilteredControlState & OtherKeys);
 };
 
-bool isValidJSON(const std::string& i)
+
+bool IsValidJSON(const std::string& i)
 {
 	try
 	{
@@ -107,63 +118,6 @@ bool isValidJSON(const std::string& i)
 	}
 }
 
-std::vector<std::pair<std::string, std::string>> GetAllHeaders(CURL* curl)
-{
-	curl_header* prev = nullptr;
-	curl_header* h;
-	std::vector<std::pair<std::string, std::string>> headers;
-	while ((h = curl_easy_nextheader(curl, CURLH_HEADER, -1, prev)))
-	{
-		headers.push_back({ h->name, h->value });
-		prev = h;
-	}
-	return headers;
-}
-
-std::string GetInfoBuffer(CURL* curl)
-{
-	std::string buffer;
-	long httpCode = 0;
-	curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
-	buffer += std::format("Status code: {}\n", httpCode);
-
-	buffer += "\n--------------\n\n";
-
-	char* destinationIp;
-	curl_easy_getinfo(curl, CURLINFO_PRIMARY_IP, &destinationIp);
-	buffer += std::format("Destination IP: {}\n", destinationIp);
-
-	long port;
-	curl_easy_getinfo(curl, CURLINFO_PRIMARY_PORT, &port);
-	buffer += std::format("Destination port: {}\n", port);
-
-	char* effectiveUrl;
-	curl_easy_getinfo(curl, CURLINFO_EFFECTIVE_URL, &effectiveUrl);
-	buffer += std::format("Effective URL: {}\n", effectiveUrl);
-
-	buffer += "\n--------------\n\n";
-
-	for (const auto& [name, value] : GetAllHeaders(curl))
-	{
-		buffer += name + ": " + value + "\n";
-	}
-	return buffer;
-}
-
-bool HasHTTPPrefix(const wchar_t* str, size_t strSize)
-{
-	static string prefixes[] = { L"http://", L"https://" };
-	for (const string& prefix : prefixes)
-	{
-		if (strSize == -1)
-			strSize = wcsnlen_s(str, 2048);
-
-		size_t sizeToCheck = std::min(strSize, prefix.size());
-		if (wcsncmp(str, prefix.c_str(), sizeToCheck) == 0)
-			return true;
-	}
-	return false;
-}
 
 bool IsHexadecimal(wchar_t c)
 {

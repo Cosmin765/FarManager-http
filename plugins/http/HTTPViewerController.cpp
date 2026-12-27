@@ -22,11 +22,60 @@ int HTTPViewerController::ProcessKey(const INPUT_RECORD* Rec)
 		OnlyAnyCtrlPressed = check_control(ControlState, any_ctrl_pressed),
 		AnyShiftAndAnyCtrlPressed = (ControlState & any_ctrl_pressed) && (ControlState & any_shift_pressed);
 
+	if (Key == VK_ESCAPE)
+	{
+		if (panel.httpController.AreDownloadsInProgress())
+		{
+			if (!panel.httpController.ShouldDownloadsCancel())
+				panel.FireCancelDialog();
+
+			return TRUE;
+		}
+	}
+
+	if (panel.httpController.AreDownloadsInProgress())
+		return TRUE;  // don't handle any other event
+
 	if (NonePressed && Key == VK_F6)
 	{
-		if (auto it = viewerData.find(currentlyOpenViewerId); it != viewerData.end())
+		if (auto it = dataItems.find(currentlyOpenId); it != dataItems.end())
 			f6PassData = it->second;
 		return FALSE;
+	}
+
+	if (NonePressed && Key == VK_F5)
+	{
+		if (!ids.contains(currentlyOpenId))
+			return FALSE;
+
+		if (!dataItems.contains(currentlyOpenId))
+			return FALSE;
+
+		// show response headers
+		panel.DisplayInfo(dataItems[currentlyOpenId].infoBuffer);
+		return TRUE;
+	}
+
+	if (OnlyAnyShiftPressed && (Key == VK_F3 || Key == VK_RETURN))
+	{
+		// TODO: implement viewer selection expansion
+		// 
+		//if (Rec->Event.KeyEvent.bKeyDown)
+		//	ExpandEditorSelection(currentlyOpenId, false);
+
+		return TRUE;
+	}
+
+	if ((OnlyAnyCtrlPressed || AnyShiftAndAnyCtrlPressed) && Key == VK_RETURN)
+	{
+		// TODO: implement next/previous hash selection
+		// 
+		//if (Rec->Event.KeyEvent.bKeyDown)
+		//{
+		//	bool forward = OnlyAnyCtrlPressed;
+		//	SelectNextHash(currentlyOpenId, forward);
+		//}
+		return TRUE;
 	}
 
 	return FALSE;
@@ -39,43 +88,76 @@ intptr_t HTTPViewerController::ProcessEventW(const ProcessViewerEventInfo* Info)
 	{
 	case VE_GOTFOCUS:
 		{
-			currentlyOpenViewerId = Info->ViewerID;
+			currentlyOpenId = Info->ViewerID;
 
 			const auto& editorController = panel.editorController;
 			bool sameFile = false;
 			try
 			{
-				const string& viewerFilename = GetViewerFilename(currentlyOpenViewerId);
+				const string& viewerFilename = GetFilename(currentlyOpenId);
 				const string& editorFilename = editorController.GetF6PassData().filename;
 				sameFile = std::filesystem::equivalent(viewerFilename, editorFilename);
 			}
 			catch (...) {}
 
-			if (!viewerData.contains(currentlyOpenViewerId) && sameFile)
-				viewerData[currentlyOpenViewerId] = editorController.GetF6PassData();
+			if (!dataItems.contains(currentlyOpenId) && sameFile)
+				dataItems[currentlyOpenId] = editorController.GetF6PassData();
 
-			// TODO: add viewerId to set
-			/*ConvertNameToFull()*/
+			KeyBarLabel kbl[3];
+			kbl[0] = {
+				.Key = { .VirtualKeyCode = VK_F5, .ControlKeyState = 0 },
+				.Text = GetMsg(MInfo),
+				.LongText = GetMsg(MInfo),
+			};
+			kbl[1] = {
+				.Key = { .VirtualKeyCode = VK_F4, .ControlKeyState = SHIFT_PRESSED },
+				.Text = GetMsg(MRequest),
+				.LongText = GetMsg(MRequest),
+			};
+			kbl[2] = {
+				.Key = { .VirtualKeyCode = VK_F3, .ControlKeyState = SHIFT_PRESSED },
+				.Text = GetMsg(MSelect),
+				.LongText = GetMsg(MSelect),
+			};
+			KeyBarTitles kbt;
+
+			string title;
+			if (auto it = dataItems.find(currentlyOpenId); it != dataItems.end())
+				title = it->second.panelTitle;
+
+			if (panel.httpController.IsHTTPTitle(title))
+			{
+				kbt = { ARRAYSIZE(kbl), kbl };
+				ids.insert(currentlyOpenId);
+			}
+			else
+			{
+				// don't set F5 if not http viewer
+				kbt = KeyBarTitles{ ARRAYSIZE(kbl) - 1, kbl + 1 };
+			}
+			FarSetKeyBarTitles barTitles = { sizeof(FarSetKeyBarTitles), &kbt };
+			PsInfo.ViewerControl(currentlyOpenId, VCTL_SETKEYBAR, {}, &barTitles);
+
 		} break;
 	case VE_CLOSE:
 		{
-			if (!viewerIds.contains(Info->ViewerID))
+			if (!ids.contains(Info->ViewerID))
 				break;
-			viewerIds.erase(Info->ViewerID);
+			ids.erase(Info->ViewerID);
 
-			if (viewerData.contains(Info->ViewerID))
+			if (dataItems.contains(Info->ViewerID))
 			{
-				CURL* curl = viewerData[Info->ViewerID].curl;
+				CURL* curl = dataItems[Info->ViewerID].curl;
 
 				if (std::shared_ptr<DldData> dldData = panel.httpController.GetCompletedDownload(curl))
 					panel.httpController.CleanupDownload(curl, dldData, false);
 
-				viewerData.erase(Info->ViewerID);
+				dataItems.erase(Info->ViewerID);
 			}
 		} break;
 	case VE_KILLFOCUS:
 		{
-			currentlyOpenViewerId = -1;
+			currentlyOpenId = -1;
 		} break;
 	}
 
@@ -88,19 +170,19 @@ void HTTPViewerController::OpenViewer(const OpenData& data)
 	PsInfo.Viewer(data.filename.c_str(), data.panelTitle.c_str(), 0, 0, -1, -1, VF_NONMODAL | VF_ENABLE_F6 | VF_DELETEONLYFILEONCLOSE | VF_IMMEDIATERETURN, CP_DEFAULT);
 	ViewerInfo viewerInfo = { sizeof(ViewerInfo) };
 	PsInfo.ViewerControl(-1, VCTL_GETINFO, {}, &viewerInfo);
-	viewerIds.insert(viewerInfo.ViewerID);
-	viewerData[viewerInfo.ViewerID] = data;
-	viewerData[viewerInfo.ViewerID].infoBuffer = GetInfoBuffer(data.curl);
+	ids.insert(viewerInfo.ViewerID);
+	dataItems[viewerInfo.ViewerID] = data;
+	dataItems[viewerInfo.ViewerID].infoBuffer = panel.httpController.GetInfoBuffer(data.curl);
 }
 
 
 bool HTTPViewerController::IsAnyViewerOpen() const
 {
-	return currentlyOpenViewerId != -1;
+	return currentlyOpenId != -1;
 }
 
 
-string HTTPViewerController::GetViewerFilename(intptr_t viewerId) const
+string HTTPViewerController::GetFilename(intptr_t viewerId) const
 {
 	intptr_t requiredSize = PsInfo.ViewerControl(viewerId, VCTL_GETFILENAME, {}, {});
 	string filename(requiredSize - 1, L'\0');

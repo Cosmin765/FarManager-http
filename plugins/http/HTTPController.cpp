@@ -172,7 +172,7 @@ bool HTTPController::ScheduleDownload(HTTPTemplate& httpTemplate, bool edit)
 
 			dldData->postdata = WideCharToMultiByte(widePostdata);
 
-			if (isValidJSON(dldData->postdata))
+			if (IsValidJSON(dldData->postdata))
 			{
 				auto& headers = httpTemplate.requestHeaders;
 				Header header = { TEXT("content-type"), TEXT("application/json") };
@@ -427,6 +427,80 @@ ContentType HTTPController::GetHTTPContentType(CURL* curl)
 		return ContentType::HTML;
 	else
 		return ContentType::Other;
+}
+
+std::vector<std::pair<std::string, std::string>> HTTPController::GetAllHeaders(CURL* curl)
+{
+	curl_header* prev = nullptr;
+	curl_header* h;
+	std::vector<std::pair<std::string, std::string>> headers;
+	while ((h = curl_easy_nextheader(curl, CURLH_HEADER, -1, prev)))
+	{
+		headers.push_back({ h->name, h->value });
+		prev = h;
+	}
+	return headers;
+}
+
+
+std::string HTTPController::GetInfoBuffer(CURL* curl)
+{
+	std::string buffer;
+	long httpCode = 0;
+	curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+	buffer += std::format("Status code: {}\n", httpCode);
+
+	buffer += "\n--------------\n\n";
+
+	char* destinationIp;
+	curl_easy_getinfo(curl, CURLINFO_PRIMARY_IP, &destinationIp);
+	buffer += std::format("Destination IP: {}\n", destinationIp);
+
+	long port;
+	curl_easy_getinfo(curl, CURLINFO_PRIMARY_PORT, &port);
+	buffer += std::format("Destination port: {}\n", port);
+
+	char* effectiveUrl;
+	curl_easy_getinfo(curl, CURLINFO_EFFECTIVE_URL, &effectiveUrl);
+	buffer += std::format("Effective URL: {}\n", effectiveUrl);
+
+	buffer += "\n--------------\n\n";
+
+	for (const auto& [name, value] : GetAllHeaders(curl))
+	{
+		buffer += name + ": " + value + "\n";
+	}
+	return buffer;
+}
+
+
+bool HTTPController::HasHTTPPrefix(const wchar_t* str, size_t strSize)
+{
+	static string prefixes[] = { L"http://", L"https://" };
+	for (const string& prefix : prefixes)
+	{
+		if (strSize == -1)
+			strSize = wcsnlen_s(str, 2048);
+
+		if (strSize < prefix.size())
+			continue;
+
+		if (wcsncmp(str, prefix.c_str(), prefix.size()) == 0)
+			return true;
+	}
+	return false;
+}
+
+
+bool HTTPController::IsHTTPTitle(const string& title)
+{
+	string_view titleView{ title.c_str() };
+
+	constexpr string_view insecurePrefix = L"[INSECURE] ";
+	if (titleView.starts_with(insecurePrefix))
+		titleView.remove_prefix(insecurePrefix.size());
+
+	return HasHTTPPrefix(titleView.data(), titleView.size());
 }
 
 
