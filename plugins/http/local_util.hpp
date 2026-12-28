@@ -6,13 +6,13 @@ const wchar_t* GetMsg(int MsgId);
 
 intptr_t BasicErrorMessage(std::initializer_list<const wchar_t*> items, int buttonsCount = 1);
 
-std::string WideCharToMultiByte(const wchar_t* unicode, uint32_t codePage = CP_UTF8);
+std::string WideCharToMultiByte(const wchar_t* wideStr, int32_t wideStrLen = -1, uint32_t codePage = CP_UTF8);
 
-std::string WideCharToMultiByte(const string& unicode, uint32_t codePage = CP_UTF8);
+std::string WideCharToMultiByte(const string& wideStr, uint32_t codePage = CP_UTF8);
 
-string MultiByteToWideChar(const char* ansi, uint32_t codePage = CP_UTF8);
+string MultiByteToWideChar(const char* multiByte, int32_t multiByteLen = -1, uint32_t codePage = CP_UTF8);
 
-string MultiByteToWideChar(const std::string& ansi, uint32_t codePage = CP_UTF8);
+string MultiByteToWideChar(const std::string& multiByte, uint32_t codePage = CP_UTF8);
 
 struct LocalFreeDeleter
 {

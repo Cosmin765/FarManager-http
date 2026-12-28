@@ -1,7 +1,7 @@
 ﻿#include "EditorFileBuffer.hpp"
 
 
-EditorFileBuffer::EditorFileBuffer(intptr_t editorId) : editorId(editorId)
+EditorFileBuffer::EditorFileBuffer()
 {
 	egs = { .StructSize = sizeof(EditorGetString), .StringNumber = -1 };
 	editorInfo = { .StructSize = sizeof(EditorInfo) };
@@ -13,6 +13,7 @@ EditorFileBuffer::EditorFileBuffer(intptr_t editorId) : editorId(editorId)
 		.LeftPos = -1,
 		.Overtype = -1
 	};
+	editorId = -1;
 }
 
 
@@ -22,7 +23,7 @@ void EditorFileBuffer::SetEditorId(intptr_t editorId)
 }
 
 
-std::optional<string> EditorFileBuffer::GetLineString(intptr_t lineNo)
+std::optional<string> EditorFileBuffer::GetLineString(intptr_t lineNo, bool includeEOL)
 {
 	egs.StringNumber = lineNo;
 
@@ -36,11 +37,18 @@ std::optional<string> EditorFileBuffer::GetLineString(intptr_t lineNo)
 		return std::nullopt;
 	}
 
-	string line;
-	line.reserve(egs.StringLength + wcslen(egs.StringEOL));
-	line = concat(line, egs.StringText);
-	line = concat(line, egs.StringEOL);
-	return line;
+	if (includeEOL)
+	{
+		string line;
+		line.reserve(egs.StringLength + wcslen(egs.StringEOL));
+		line = concat(line, egs.StringText);
+		line = concat(line, egs.StringEOL);
+		return line;
+	}
+	else
+	{
+		return string(egs.StringText, egs.StringLength);
+	}
 }
 
 
@@ -82,6 +90,9 @@ void EditorFileBuffer::SetPosition(intptr_t lineNo, intptr_t pos)
 
 std::optional<std::pair<intptr_t, intptr_t>> EditorFileBuffer::GetSelection(intptr_t lineNo)
 {
+	// SelStart = -1 means that there is no selection
+	// SelEnd = -1 means that the selection exceeds current line
+
 	egs.StringNumber = lineNo;
 
 	if (!PsInfo.EditorControl(editorId, ECTL_GETSTRING, NULL, &egs))

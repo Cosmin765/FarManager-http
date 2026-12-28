@@ -6,10 +6,10 @@
 class EditorFileBuffer : public FileBuffer
 {
 public:
-	EditorFileBuffer(intptr_t editorId = -1);
+	EditorFileBuffer();
 	void SetEditorId(intptr_t editorId);
 
-	virtual	std::optional<string> GetLineString(intptr_t lineNo) override final;
+	virtual	std::optional<string> GetLineString(intptr_t lineNo, bool includeEOL = false) override final;
 	virtual intptr_t GetCurrentLineNo() override final;
 	virtual intptr_t GetCurrentLinePosition() override final;
 	virtual void SetSelection(intptr_t lineNo, intptr_t pos, intptr_t width, intptr_t height = 1) override final;

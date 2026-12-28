@@ -4,82 +4,6 @@
 HTTPEditorController::HTTPEditorController(HTTPclass& panel) : panel(panel) {}
 
 
-static bool ExpandEditorSelection(intptr_t editorId, bool skipIfSelected = true)
-{
-	EditorGetString egs = { .StructSize = sizeof(EditorGetString), .StringNumber = -1 };
-	PsInfo.EditorControl(editorId, ECTL_GETSTRING, NULL, &egs);
-
-	if (!egs.StringText)
-		return false;
-
-	bool alreadySelected = egs.SelStart != -1;
-	if (alreadySelected && skipIfSelected)
-		return false;
-
-	EditorInfo editorInfo = { sizeof(EditorInfo) };
-	PsInfo.EditorControl(editorId, ECTL_GETINFO, {}, &editorInfo);
-
-	intptr_t start = editorInfo.CurPos;
-
-	auto skip_whitespace = [&](intptr_t _start)
-		{
-			while (_start < egs.StringLength && iswspace(egs.StringText[_start]))
-				++_start;
-			return _start;
-		};
-
-	start = skip_whitespace(start);
-
-	intptr_t CurLine = editorInfo.CurLine;
-
-	if (editorInfo.CurPos >= egs.StringLength)
-	{
-		start = 0;
-		++CurLine;
-
-		egs.StringNumber = CurLine;
-		PsInfo.EditorControl(editorId, ECTL_GETSTRING, NULL, &egs);
-		start = skip_whitespace(start);
-	}
-
-	intptr_t end = start;
-
-	auto valid_char = [](wchar_t c) { return iswalnum(c) || c == L'_'; };
-
-	if (valid_char(egs.StringText[start]))
-	{
-		while (start > 0 && valid_char(egs.StringText[start - 1]))
-			--start;
-
-		while (end < egs.StringLength - 1 && valid_char(egs.StringText[end + 1]))
-			++end;
-	}
-
-	EditorSetPosition esp = {
-		.StructSize = sizeof(EditorSetPosition),
-		.CurLine = CurLine,
-		.CurPos = end + 1,
-		.CurTabPos = -1,
-		.TopScreenLine = -1,
-		.LeftPos = -1,
-		.Overtype = -1,
-	};
-
-	EditorSelect editorSelect = {
-		.StructSize = sizeof(EditorSelect),
-		.BlockType = BTYPE_STREAM,
-		.BlockStartLine = CurLine,
-		.BlockStartPos = start,
-		.BlockWidth = end - start + 1,
-		.BlockHeight = 1,
-	};
-	PsInfo.EditorControl(editorId, ECTL_SELECT, {}, &editorSelect);
-	PsInfo.EditorControl(editorId, ECTL_SETPOSITION, {}, &esp);
-	PsInfo.EditorControl(editorId, ECTL_REDRAW, {}, {});
-
-	return true;
-}
-
 int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 {
 	const auto Key = Rec->Event.KeyEvent.wVirtualKeyCode;
@@ -129,7 +53,10 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 	if (OnlyAnyShiftPressed && (Key == VK_F3 || Key == VK_RETURN))
 	{
 		if (Rec->Event.KeyEvent.bKeyDown)
-			ExpandEditorSelection(currentlyOpenId, false);
+		{
+			fileBuffer.SetEditorId(currentlyOpenId);
+			ExpandSelection(&fileBuffer, false);
+		}
 
 		return TRUE;
 	}
@@ -150,11 +77,13 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 		if (panel.httpController.AreDownloadsInProgress())
 			return TRUE;
 
-		ExpandEditorSelection(currentlyOpenId);
+		fileBuffer.SetEditorId(currentlyOpenId);
+		ExpandSelection(&fileBuffer);
 
 		// retrieve the selected text in order to forward it as the clipboard argument
 
-		osdd.selectedText = GetSelectedText();
+		fileBuffer.SetEditorId(currentlyOpenId);
+		osdd.selectedText = GetSelectedText(&fileBuffer);
 
 		std::deque<HTTPTemplate> httpTemplates;
 
@@ -343,7 +272,8 @@ void HTTPEditorController::OpenEditor(const OpenData& data)
 string HTTPEditorController::GetFilename(intptr_t editorId) const
 {
 	intptr_t requiredSize = PsInfo.EditorControl(editorId, ECTL_GETFILENAME, {}, {});
-	string filename(requiredSize - 1, L'\0');
+	string filename;
+	filename.resize(requiredSize - 1);
 	PsInfo.EditorControl(editorId, ECTL_GETFILENAME, requiredSize, filename.data());
 	return filename;
 }
@@ -358,63 +288,4 @@ bool HTTPEditorController::IsAnyEditorOpen() const
 const OpenData& HTTPEditorController::GetF6PassData() const
 {
 	return f6PassData;
-}
-
-
-string HTTPEditorController::GetSelectedText() const
-{
-	EditorInfo editorInfo = { sizeof(EditorInfo) };
-	PsInfo.EditorControl(currentlyOpenId, ECTL_GETINFO, NULL, &editorInfo);
-
-	auto CurLine = editorInfo.CurLine;
-	auto TotalLines = editorInfo.TotalLines;
-
-	std::unordered_map<std::intptr_t, int> lineNumbers = { { CurLine, 0 } };
-
-	EditorGetString egs = { sizeof(EditorGetString) };
-
-	string selectedText;
-
-	while (lineNumbers.size() > 0)
-	{
-		// SelStart = -1 means that there is no selection
-		// SelEnd = -1 means that the selection exceeds current line
-
-		auto [StringNumber, direction] = *lineNumbers.begin();
-		egs.StringNumber = StringNumber;
-		lineNumbers.erase(lineNumbers.begin());
-
-		PsInfo.EditorControl(currentlyOpenId, ECTL_GETSTRING, NULL, &egs);
-
-		if (egs.SelStart == -1 || !egs.StringText)
-			continue;
-
-		// extract line selection
-		std::span<const wchar_t> StringBuffer(egs.StringText, egs.StringLength);
-		string LineSelection;
-		if (egs.SelEnd != -1)
-		{
-			const auto& selectedStringBuffer = StringBuffer.subspan(egs.SelStart, egs.SelEnd - egs.SelStart);
-			LineSelection = string(selectedStringBuffer.data(), selectedStringBuffer.size());
-		}
-		else
-		{
-			const auto& selectedStringBuffer = StringBuffer.subspan(egs.SelStart);
-			LineSelection = string(selectedStringBuffer.data(), selectedStringBuffer.size()) + egs.StringEOL;
-		}
-
-		// figure out where to add the line content
-		if (direction == -1)
-			selectedText = LineSelection + selectedText;
-		else if (direction == 1 || direction == 0)
-			selectedText = selectedText + LineSelection;
-
-		// traverse adjacent lines if needed
-		if ((direction == -1 || direction == 0) && StringNumber > 0)
-			lineNumbers.insert({ StringNumber - 1, -1 });
-		if ((direction == 1 || direction == 0) && StringNumber < TotalLines - 1)
-			lineNumbers.insert({ StringNumber + 1, 1 });
-	}
-
-	return selectedText;
 }

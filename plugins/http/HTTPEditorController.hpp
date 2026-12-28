@@ -21,7 +21,6 @@ public:
 	string GetFilename(intptr_t editorId) const;
 	bool IsAnyEditorOpen() const;
 	const OpenData& GetF6PassData() const;
-	string GetSelectedText() const;
 	
 private:
 	intptr_t currentlyOpenId = -1;

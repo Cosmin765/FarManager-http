@@ -13,35 +13,35 @@ intptr_t BasicErrorMessage(std::initializer_list<const wchar_t*> items, int butt
 }
 
 
-std::string WideCharToMultiByte(const wchar_t* unicode, uint32_t codePage)
+std::string WideCharToMultiByte(const wchar_t* wideStr, int32_t wideStrLen, uint32_t codePage)
 {
-	int requiredSize = WideCharToMultiByte(codePage, 0, unicode, -1, {}, 0, {}, {});
-	std::string str;
-	str.resize(requiredSize - 1); // don't include the null character
-	WideCharToMultiByte(codePage, 0, unicode, -1, str.data(), requiredSize, {}, {});
-	return str;
+	int requiredSize = WideCharToMultiByte(codePage, 0, wideStr, wideStrLen, {}, 0, {}, {});
+	std::string multiByte;
+	multiByte.resize(requiredSize);
+	WideCharToMultiByte(codePage, 0, wideStr, wideStrLen, multiByte.data(), requiredSize, {}, {});
+	return multiByte;
 }
 
 
-std::string WideCharToMultiByte(const string& unicode, uint32_t codePage)
+std::string WideCharToMultiByte(const string& wideStr, uint32_t codePage)
 {
-	return WideCharToMultiByte(unicode.c_str(), codePage);
+	return WideCharToMultiByte(wideStr.c_str(), wideStr.size(), codePage);
 }
 
 
-string MultiByteToWideChar(const char* ansi, uint32_t codePage)
+string MultiByteToWideChar(const char* multiByte, int32_t multiByteLen, uint32_t codePage)
 {
-	int requiredSize = MultiByteToWideChar(codePage, 0, ansi, -1, NULL, 0); // get the required size
+	int requiredSize = MultiByteToWideChar(codePage, 0, multiByte, multiByteLen, NULL, 0); // get the required size
 	string wideStr;
-	wideStr.resize(requiredSize - 1);  // don't include the null character
-	MultiByteToWideChar(codePage, 0, ansi, requiredSize, wideStr.data(), requiredSize);
+	wideStr.resize(requiredSize);
+	MultiByteToWideChar(codePage, 0, multiByte, multiByteLen, wideStr.data(), requiredSize);
 	return wideStr;
 }
 
 
-string MultiByteToWideChar(const std::string& ansi, uint32_t codePage)
+string MultiByteToWideChar(const std::string& multiByte, uint32_t codePage)
 {
-	return MultiByteToWideChar(ansi.c_str(), codePage);
+	return MultiByteToWideChar(multiByte.c_str(), multiByte.size(), codePage);
 }
 
 

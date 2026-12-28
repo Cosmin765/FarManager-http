@@ -16,7 +16,7 @@ bool SelectNextHash(FileBuffer* fileBuffer, bool forward)
 		if (!lineOpt.has_value())
 			return false;
 
-		string line = lineOpt.value();
+		const string& line = lineOpt.value();
 
 		const auto& selectionOpt = fileBuffer->GetSelection(CurLine);
 
@@ -100,4 +100,105 @@ bool SelectNextHash(FileBuffer* fileBuffer, bool forward)
 	fileBuffer->SetPosition(CurLine, forward ? validEnd : validStart);
 
 	return true;
+}
+
+
+bool ExpandSelection(FileBuffer* fileBuffer, bool skipIfSelected)
+{
+	intptr_t CurLine = fileBuffer->GetCurrentLineNo();
+	auto lineOpt = fileBuffer->GetLineString(CurLine);
+	if (!lineOpt.has_value())
+		return false;
+
+	if (fileBuffer->GetSelection(CurLine).has_value() && skipIfSelected)
+		return false;
+
+	intptr_t CurPos = fileBuffer->GetCurrentLinePosition();
+	intptr_t start = CurPos;
+
+	auto skip_whitespace = [&](intptr_t _start)
+		{
+			while (_start < (*lineOpt).size() && iswspace((*lineOpt)[_start]))
+				++_start;
+			return _start;
+		};
+
+	start = skip_whitespace(start);
+
+	if (CurPos >= (*lineOpt).size())
+	{
+		start = 0;
+		++CurLine;
+
+		lineOpt = fileBuffer->GetLineString(CurLine);
+		if (!lineOpt.has_value())
+			return false;
+		start = skip_whitespace(start);
+	}
+
+	intptr_t end = start;
+
+	auto valid_char = [](wchar_t c) { return iswalnum(c) || c == L'_'; };
+
+	if (valid_char((*lineOpt)[start]))
+	{
+		while (start > 0 && valid_char((*lineOpt)[start - 1]))
+			--start;
+
+		while (end < (*lineOpt).size() - 1 && valid_char((*lineOpt)[end + 1]))
+			++end;
+	}
+
+	fileBuffer->SetSelection(CurLine, start, end - start + 1);
+	fileBuffer->SetPosition(CurLine, end + 1);
+
+	return true;
+}
+
+
+string GetSelectedText(FileBuffer* fileBuffer)
+{
+	intptr_t CurLine = fileBuffer->GetCurrentLineNo();
+	std::unordered_map<std::intptr_t, int> lineNumbers = { { CurLine, 0 } };
+
+	string selectedText;
+
+	while (lineNumbers.size() > 0)
+	{
+		auto [stringNumber, direction] = *lineNumbers.begin();
+		lineNumbers.erase(lineNumbers.begin());
+
+		const auto& lineOpt = fileBuffer->GetLineString(stringNumber, true);
+		const auto& selectionOpt = fileBuffer->GetSelection(stringNumber);
+
+		if (!lineOpt.has_value() || !selectionOpt.has_value())
+			continue;
+
+		// extract line selection
+		const string& line = lineOpt.value();
+		string lineSelection;
+		if ((*selectionOpt).second >= 0)
+		{
+			intptr_t length = (*selectionOpt).second - (*selectionOpt).first;
+			lineSelection = line.substr((*selectionOpt).first, length);
+		}
+		else
+		{
+			lineSelection = line.substr((*selectionOpt).first);
+		}
+
+		// figure out where to add the line content
+		if (direction == -1)
+			selectedText = lineSelection + selectedText;
+		else if (direction == 1 || direction == 0)
+			selectedText = selectedText + lineSelection;
+
+		// traverse adjacent lines if needed
+		if ((direction == -1 || direction == 0) && stringNumber > 0)
+			lineNumbers.insert({ stringNumber - 1, -1 });
+		if ((direction == 1 || direction == 0))
+			lineNumbers.insert({ stringNumber + 1, 1 });
+	}
+
+	return selectedText;
 }

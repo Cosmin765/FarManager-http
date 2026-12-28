@@ -3,6 +3,7 @@
 #include "headers.hpp"
 #include "structs.hpp"
 #include "HTTPController.hpp"
+#include "ViewerFileBuffer.hpp"
 
 class HTTPclass;
 
@@ -23,6 +24,8 @@ private:
 	std::unordered_set<intptr_t> ids;
 	std::unordered_map<intptr_t, OpenData> dataItems;
 	OpenData f6PassData;
+
+	ViewerFileBuffer fileBuffer;
 
 	HTTPclass& panel;
 };

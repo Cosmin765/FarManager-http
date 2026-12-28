@@ -58,23 +58,23 @@ int HTTPViewerController::ProcessKey(const INPUT_RECORD* Rec)
 
 	if (OnlyAnyShiftPressed && (Key == VK_F3 || Key == VK_RETURN))
 	{
-		// TODO: implement viewer selection expansion
-		// 
-		//if (Rec->Event.KeyEvent.bKeyDown)
-		//	ExpandEditorSelection(currentlyOpenId, false);
+		if (Rec->Event.KeyEvent.bKeyDown)
+		{
+			fileBuffer.SetViewerId(currentlyOpenId);
+			ExpandSelection(&fileBuffer, false);
+		}
 
 		return TRUE;
 	}
 
 	if ((OnlyAnyCtrlPressed || AnyShiftAndAnyCtrlPressed) && Key == VK_RETURN)
 	{
-		// TODO: implement next/previous hash selection
-		// 
-		//if (Rec->Event.KeyEvent.bKeyDown)
-		//{
-		//	bool forward = OnlyAnyCtrlPressed;
-		//	SelectNextHash(currentlyOpenId, forward);
-		//}
+		if (Rec->Event.KeyEvent.bKeyDown)
+		{
+			bool forward = OnlyAnyCtrlPressed;
+			fileBuffer.SetViewerId(currentlyOpenId);
+			SelectNextHash(&fileBuffer, forward);
+		}
 		return TRUE;
 	}
 
@@ -185,7 +185,8 @@ bool HTTPViewerController::IsAnyViewerOpen() const
 string HTTPViewerController::GetFilename(intptr_t viewerId) const
 {
 	intptr_t requiredSize = PsInfo.ViewerControl(viewerId, VCTL_GETFILENAME, {}, {});
-	string filename(requiredSize - 1, L'\0');
+	string filename;
+	filename.resize(requiredSize - 1);
 	PsInfo.ViewerControl(viewerId, VCTL_GETFILENAME, requiredSize, filename.data());
 	return filename;
 }
