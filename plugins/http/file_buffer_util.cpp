@@ -96,8 +96,8 @@ bool SelectNextHash(FileBuffer* fileBuffer, bool forward)
 	if (!found_hash())
 		return false;
 
-	fileBuffer->SetSelection(CurLine, validStart, validEnd - validStart, 1);
 	fileBuffer->SetPosition(CurLine, forward ? validEnd : validStart);
+	fileBuffer->SetSelection(CurLine, validStart, validEnd - validStart, 1);
 
 	return true;
 }
@@ -149,8 +149,8 @@ bool ExpandSelection(FileBuffer* fileBuffer, bool skipIfSelected)
 			++end;
 	}
 
-	fileBuffer->SetSelection(CurLine, start, end - start + 1);
 	fileBuffer->SetPosition(CurLine, end + 1);
+	fileBuffer->SetSelection(CurLine, start, end - start + 1);
 
 	return true;
 }

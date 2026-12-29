@@ -5,32 +5,26 @@ ViewerFileBuffer::ViewerFileBuffer()
 	_viewerInfo = { sizeof(ViewerInfo) };
 	viewerSelect = { sizeof(ViewerSelect) };
 	vsp = { sizeof(ViewerSetPosition) };
-	viewerId = -1;
+	currentViewerId = -1;
 }
 
 void ViewerFileBuffer::SetViewerId(intptr_t viewerId)
 {
-	if (viewerId == this->viewerId)
-		return;
+	currentViewerId = viewerId;
 
-	// cleanup stale data
-	ResetState();
-
-	// set id
-	this->viewerId = viewerId;
+	if (!viewerDataItems.contains(currentViewerId))
+		viewerDataItems[currentViewerId] = {};
 }
 
 
-void ViewerFileBuffer::ResetState()
+void ViewerFileBuffer::RemoveViewerData(intptr_t viewerId)
 {
-	viewerId = -1;
-	_filename = {};
-	MapFree();
-	_lineInfos = {};
-	currentLineNo = 0;
-	currentLinePos = 0;
-	_lineInfos = {};
-	lastSelection = {};
+	if (auto it = viewerDataItems.find(viewerId); it != viewerDataItems.end())
+	{
+		MapFree(it->second);
+		viewerDataItems.erase(it);
+	}
+	currentViewerId = -1;
 }
 
 
@@ -55,13 +49,27 @@ std::optional<string> ViewerFileBuffer::GetLineString(intptr_t lineNo, bool incl
 
 intptr_t ViewerFileBuffer::GetCurrentLineNo()
 {
-	return currentLineNo;
+	return GetViewerData()->currentLineNo;
 }
 
 
 intptr_t ViewerFileBuffer::GetCurrentLinePosition()
 {
-	return currentLinePos;
+	return GetViewerData()->currentLinePos;
+}
+
+
+ViewerData* ViewerFileBuffer::GetViewerData(intptr_t viewerId)
+{
+	if (viewerId == -1)
+		viewerId = currentViewerId;
+
+	if (auto it = viewerDataItems.find(viewerId); it != viewerDataItems.end())
+	{
+		return &it->second;
+	}
+
+	return nullptr;
 }
 
 
@@ -76,18 +84,21 @@ void ViewerFileBuffer::SetSelection(intptr_t lineNo, intptr_t pos, intptr_t widt
 
 	viewerSelect.BlockStartPos = lineInfo.StartCharPos + pos;
 	viewerSelect.BlockLen = width;
-	PsInfo.ViewerControl(viewerId, VCTL_SELECT, {}, &viewerSelect);
+	PsInfo.ViewerControl(currentViewerId, VCTL_SELECT, {}, &viewerSelect);
 
-	lastSelection = Selection{ .lineNo = lineNo, .start = pos, .end = pos + width };
+	auto& viewerData = *GetViewerData();
 
-	currentLineNo = lineNo;
-	currentLinePos = width;
+	viewerData.lastSelection = Selection{ .lineNo = lineNo, .start = pos, .end = pos + width };
+
+	viewerData.currentLineNo = lineNo;
+	viewerData.currentLinePos = pos + width;
 }
 
 
 void ViewerFileBuffer::SetPosition(intptr_t lineNo, intptr_t pos)
 {
-	//return;
+	return;  // TODO: check if we need this
+
 	const auto& lineInfos = GetLineInfos();
 
 	if (lineNo < 0 || lineNo > lineInfos.size())
@@ -98,73 +109,84 @@ void ViewerFileBuffer::SetPosition(intptr_t lineNo, intptr_t pos)
 	vsp.StartPos = lineInfo.StartCharPos;
 	//PsInfo.ViewerControl(viewerId, VCTL_SETPOSITION, {}, &vsp);
 
-	currentLineNo = lineNo;
-	currentLinePos = pos;
+	auto& viewerData = *GetViewerData();
+
+	viewerData.currentLineNo = lineNo;
+	viewerData.currentLinePos = pos;
 }
 
 
 std::optional<std::pair<intptr_t, intptr_t>> ViewerFileBuffer::GetSelection(intptr_t lineNo)
 {
-	if (lastSelection.start == -1 || lastSelection.lineNo != lineNo)
+	auto& viewerData = *GetViewerData();
+
+	if (viewerData.lastSelection.start == -1 || viewerData.lastSelection.lineNo != lineNo)
 		return std::nullopt;
 
-	return std::pair{ lastSelection.start, lastSelection.end };
+	return std::pair{ viewerData.lastSelection.start, viewerData.lastSelection.end };
 }
 
 
 const std::byte* ViewerFileBuffer::MappedFile()
 {
-	if (_ptr == nullptr)
-		MapFile();
+	auto& viewerData = *GetViewerData();
 
-	return _ptr;
+	if (viewerData._ptr == nullptr)
+		MapFile(viewerData);
+
+	return viewerData._ptr;
 }
 
 
 const string& ViewerFileBuffer::Filename()
 {
-	if (_filename.size() == 0)
+	auto& viewerData = *GetViewerData();
+
+	if (viewerData._filename.size() == 0)
 	{
-		intptr_t requiredSize = PsInfo.ViewerControl(viewerId, VCTL_GETFILENAME, {}, {});
-		_filename.resize(requiredSize - 1);
-		PsInfo.ViewerControl(viewerId, VCTL_GETFILENAME, requiredSize, _filename.data());
+		intptr_t requiredSize = PsInfo.ViewerControl(currentViewerId, VCTL_GETFILENAME, {}, {});
+		viewerData._filename.resize(requiredSize - 1);
+		PsInfo.ViewerControl(currentViewerId, VCTL_GETFILENAME, requiredSize, viewerData._filename.data());
 	}
 	
-	return _filename;
+	return viewerData._filename;
 }
 
-void ViewerFileBuffer::MapFile()
+
+void ViewerFileBuffer::MapFile(ViewerData& viewerData)
 {
-	_hFile = CreateFile(Filename().c_str(), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-	if (_hFile == INVALID_HANDLE_VALUE) return;
+	viewerData._hFile = CreateFile(Filename().c_str(), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (viewerData._hFile == INVALID_HANDLE_VALUE) return;
 
-	_hMap = CreateFileMapping(_hFile, NULL, PAGE_READONLY, 0, 0, NULL);
-	if (_hMap == NULL) return;
+	viewerData._hMap = CreateFileMapping(viewerData._hFile, NULL, PAGE_READONLY, 0, 0, NULL);
+	if (viewerData._hMap == NULL) return;
 
-	_ptr = (std::byte*)MapViewOfFile(_hMap, FILE_MAP_READ, 0, 0, 0);
-	if (_ptr == nullptr) return;
+	viewerData._ptr = (std::byte*)MapViewOfFile(viewerData._hMap, FILE_MAP_READ, 0, 0, 0);
+	if (viewerData._ptr == nullptr) return;
 }
 
-void ViewerFileBuffer::MapFree()
+
+void ViewerFileBuffer::MapFree(ViewerData& viewerData)
 {
-	if (_ptr != nullptr)
+	if (viewerData._ptr != nullptr)
 	{
-		UnmapViewOfFile(_ptr);
-		_ptr = nullptr;
+		UnmapViewOfFile(viewerData._ptr);
+		viewerData._ptr = nullptr;
 	}
 
-	if (_hMap != NULL)
+	if (viewerData._hMap != NULL)
 	{
-		CloseHandle(_hMap);
-		_hMap = NULL;
+		CloseHandle(viewerData._hMap);
+		viewerData._hMap = NULL;
 	}
 
-	if (_hFile != INVALID_HANDLE_VALUE)
+	if (viewerData._hFile != INVALID_HANDLE_VALUE)
 	{
-		CloseHandle(_hFile);
-		_hFile = INVALID_HANDLE_VALUE;
+		CloseHandle(viewerData._hFile);
+		viewerData._hFile = INVALID_HANDLE_VALUE;
 	}
 }
+
 
 string ViewerFileBuffer::DecodeBuffer(size_t start, size_t end)
 {
@@ -185,19 +207,41 @@ string ViewerFileBuffer::DecodeBuffer(size_t start, size_t end)
 	}
 }
 
+
+size_t ViewerFileBuffer::DecodedBufferSize(size_t start, size_t end)
+{
+	const auto& viewerInfo = GetViewerInfo();
+
+	if (end > viewerInfo.FileSize)
+		end = viewerInfo.FileSize;
+
+	uint32_t codePage = viewerInfo.CurMode.CodePage;
+
+	if (codePage == CP_UTF16LE)  // special case, because windows
+	{
+		return (end - start) / sizeof(wchar_t);
+	}
+	else
+	{
+		return MultiByteToWideCharSize((char*)(MappedFile() + start), end - start, codePage);
+	}
+}
+
+
 const ViewerInfo& ViewerFileBuffer::GetViewerInfo()
 {
-	PsInfo.ViewerControl(this->viewerId, VCTL_GETINFO, {}, &_viewerInfo);
+	PsInfo.ViewerControl(currentViewerId, VCTL_GETINFO, {}, &_viewerInfo);
 	return _viewerInfo;
 }
 
+
 const std::vector<LineInfo>& ViewerFileBuffer::GetLineInfos()
 {
-	if (_lineInfos.size() == 0)
+	auto& viewerData = *GetViewerData();
+
+	if (viewerData._lineInfos.size() == 0)
 	{
 		// scan the mapped file, to build the LineInfo structures
-
-		LineInfo lineInfo;
 
 		const ViewerInfo& viewerInfo = GetViewerInfo();
 
@@ -208,11 +252,11 @@ const std::vector<LineInfo>& ViewerFileBuffer::GetLineInfos()
 
 		auto currentStartCharPos = [&]() -> size_t
 			{
-				if (_lineInfos.size() == 0)
+				if (viewerData._lineInfos.size() == 0)
 				{
 					return 0;
 				}
-				const auto& it = _lineInfos.back();
+				const auto& it = viewerData._lineInfos.back();
 				return it.StartCharPos + it.LengthChars;
 			};
 
@@ -223,29 +267,23 @@ const std::vector<LineInfo>& ViewerFileBuffer::GetLineInfos()
 			if (end == nullptr)
 			{
 				// last one
-
-				const string& line = DecodeBuffer(start - base);
-
-				_lineInfos.emplace_back(LineInfo{
-					.LineNo = _lineInfos.size(),
+				viewerData._lineInfos.emplace_back(LineInfo{
+					.LineNo = viewerData._lineInfos.size(),
 					.StartBytePos = static_cast<size_t>(start - base),
 					.LengthBytes = static_cast<size_t>((base + viewerInfo.FileSize) - start),
 					.StartCharPos = currentStartCharPos(),
-					.LengthChars = line.size(),
+					.LengthChars = DecodedBufferSize(start - base),
 					.EOL = nullptr,
 					});
 				break;
 			}
 
-			// TODO: add a function that just returns the bytes needed, without decoding
-			const string& line = DecodeBuffer(start - base, end - base + 1);
-
-			_lineInfos.emplace_back(LineInfo{
-				.LineNo = _lineInfos.size(),
+			viewerData._lineInfos.emplace_back(LineInfo{
+				.LineNo = viewerData._lineInfos.size(),
 				.StartBytePos = static_cast<size_t>(start - base),
 				.LengthBytes = static_cast<size_t>(end - start) + 1,
 				.StartCharPos = currentStartCharPos(),
-				.LengthChars = line.size(),
+				.LengthChars = DecodedBufferSize(start - base, end - base + 1),
 				.EOL = L"\n",
 				});
 
@@ -253,10 +291,12 @@ const std::vector<LineInfo>& ViewerFileBuffer::GetLineInfos()
 		}
 	}
 
-	return _lineInfos;
+	return viewerData._lineInfos;
 }
+
 
 ViewerFileBuffer::~ViewerFileBuffer()
 {
-	MapFree();
+	for (auto& [_, viewerData] : viewerDataItems)
+		MapFree(viewerData);
 }

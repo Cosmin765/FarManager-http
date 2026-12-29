@@ -13,9 +13,21 @@ intptr_t BasicErrorMessage(std::initializer_list<const wchar_t*> items, int butt
 }
 
 
+size_t WideCharToMultiByteSize(const wchar_t* wideStr, int32_t wideStrLen, uint32_t codePage)
+{
+	return WideCharToMultiByte(codePage, 0, wideStr, wideStrLen, {}, 0, {}, {});
+}
+
+
+size_t MultiByteToWideCharSize(const char* multiByte, int32_t multiByteLen, uint32_t codePage)
+{
+	return MultiByteToWideChar(codePage, 0, multiByte, multiByteLen, NULL, 0);
+}
+
+
 std::string WideCharToMultiByte(const wchar_t* wideStr, int32_t wideStrLen, uint32_t codePage)
 {
-	int requiredSize = WideCharToMultiByte(codePage, 0, wideStr, wideStrLen, {}, 0, {}, {});
+	int requiredSize = WideCharToMultiByteSize(wideStr, wideStrLen, codePage);
 	std::string multiByte;
 	multiByte.resize(requiredSize);
 	WideCharToMultiByte(codePage, 0, wideStr, wideStrLen, multiByte.data(), requiredSize, {}, {});
@@ -31,7 +43,7 @@ std::string WideCharToMultiByte(const string& wideStr, uint32_t codePage)
 
 string MultiByteToWideChar(const char* multiByte, int32_t multiByteLen, uint32_t codePage)
 {
-	int requiredSize = MultiByteToWideChar(codePage, 0, multiByte, multiByteLen, NULL, 0); // get the required size
+	int requiredSize = MultiByteToWideCharSize(multiByte, multiByteLen, codePage); // get the required size
 	string wideStr;
 	wideStr.resize(requiredSize);
 	MultiByteToWideChar(codePage, 0, multiByte, multiByteLen, wideStr.data(), requiredSize);

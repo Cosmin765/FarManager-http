@@ -2,8 +2,11 @@
 
 #include "headers.hpp"
 #include "structs.hpp"
+#include "dialogs.hpp"
+#include "local_util.hpp"
 #include "HTTPController.hpp"
 #include "ViewerFileBuffer.hpp"
+#include "file_buffer_util.hpp"
 
 class HTTPclass;
 
@@ -24,6 +27,8 @@ private:
 	std::unordered_set<intptr_t> ids;
 	std::unordered_map<intptr_t, OpenData> dataItems;
 	OpenData f6PassData;
+
+	HTTPDialogs::OpenSelectionDialogData osdd;
 
 	ViewerFileBuffer fileBuffer;
 

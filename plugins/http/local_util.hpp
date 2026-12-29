@@ -6,6 +6,10 @@ const wchar_t* GetMsg(int MsgId);
 
 intptr_t BasicErrorMessage(std::initializer_list<const wchar_t*> items, int buttonsCount = 1);
 
+size_t WideCharToMultiByteSize(const wchar_t* wideStr, int32_t wideStrLen = -1, uint32_t codePage = CP_UTF8);
+
+size_t MultiByteToWideCharSize(const char* multiByte, int32_t multiByteLen, uint32_t codePage);
+
 std::string WideCharToMultiByte(const wchar_t* wideStr, int32_t wideStrLen = -1, uint32_t codePage = CP_UTF8);
 
 std::string WideCharToMultiByte(const string& wideStr, uint32_t codePage = CP_UTF8);

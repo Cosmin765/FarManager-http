@@ -1,17 +1,12 @@
 ﻿#include "HTTPViewerController.hpp"
 #include "HTTP.hpp"
 
+
 HTTPViewerController::HTTPViewerController(HTTPclass& panel): panel(panel) {}
 
 
 int HTTPViewerController::ProcessKey(const INPUT_RECORD* Rec)
 {
-	// TODO: implement this fully
-	// the file has to be read, in order to perform the same hash-matching functions
-	// that the editor does
-	// don't forget to decode using the codepage of the viewer
-	// hashes can still be selected
-
 	const auto Key = Rec->Event.KeyEvent.wVirtualKeyCode;
 	const auto ControlState = Rec->Event.KeyEvent.dwControlKeyState;
 
@@ -78,6 +73,106 @@ int HTTPViewerController::ProcessKey(const INPUT_RECORD* Rec)
 		return TRUE;
 	}
 
+	if (OnlyAnyShiftPressed && Key == VK_F4)
+	{
+		if (panel.httpController.AreDownloadsInProgress())
+			return TRUE;
+
+		fileBuffer.SetViewerId(currentlyOpenId);
+		ExpandSelection(&fileBuffer);
+
+		// retrieve the selected text in order to forward it as the clipboard argument
+
+		fileBuffer.SetViewerId(currentlyOpenId);
+		osdd.selectedText = GetSelectedText(&fileBuffer);
+
+		std::deque<HTTPTemplate> httpTemplates;
+
+		std::unordered_set<string> alreadySelected;
+		for (const auto& [filename, selected] : std::views::zip(osdd.httpTemplateFilenames, osdd.selectedIndices))
+		{
+			if (selected)
+				alreadySelected.insert(filename);
+		}
+
+		osdd.httpTemplateFilenames.clear();
+		osdd.selectedIndices.clear();
+
+		size_t priorityItemsCount = 0;
+
+		for (const auto& item : panel.GetItems())
+		{
+			HTTPTemplate httpTemplate;
+			if (!panel.DeserializeTemplateFromFile(item.FileName, httpTemplate))
+				continue;
+
+			// check if it accepts a Clipboard argument
+
+			bool hasClipboardArg = false;
+			for (auto& arg : httpTemplate.arguments)
+			{
+				if (arg.retention == HTTPArgumentRetention::Clipboard)
+				{
+					hasClipboardArg = true;
+					break;
+				}
+			}
+
+			if (!hasClipboardArg)
+				continue;
+
+			auto it = dataItems.find(currentlyOpenId);
+			bool foundInEditorData = it != dataItems.end() && it->second.templateFilename == httpTemplate.Filename;
+			if (foundInEditorData && alreadySelected.size() == 0 || alreadySelected.contains(item.FileName))
+			{
+				osdd.selectedIndices.push_front(true);
+				httpTemplates.push_front(httpTemplate);
+				osdd.httpTemplateFilenames.push_front(item.FileName);
+				++priorityItemsCount;
+			}
+			else
+			{
+				osdd.selectedIndices.push_back(false);
+				httpTemplates.push_back(httpTemplate);
+				osdd.httpTemplateFilenames.push_back(item.FileName);
+			}
+		}
+
+		if (priorityItemsCount >= 2)
+		{
+			// keep original order
+			std::reverse(httpTemplates.begin(), httpTemplates.begin() + priorityItemsCount);
+			std::reverse(osdd.httpTemplateFilenames.begin(), osdd.httpTemplateFilenames.begin() + priorityItemsCount);
+		}
+
+		if (HTTPDialogs::OpenSelection().ShowDialogEx(osdd) == HTTPDialogs::OK_ID)
+		{
+			bool clipboardError = true;
+			for (const auto& [selected, httpTemplate] : std::views::zip(osdd.selectedIndices, httpTemplates))
+			{
+				if (!selected)
+					continue;
+
+				for (auto& arg : httpTemplate.arguments)
+				{
+					if (arg.retention == HTTPArgumentRetention::Clipboard)
+					{
+						arg.value = osdd.selectedText;
+						break;
+					}
+				}
+
+				if (!panel.PrepareTemplateArguments(httpTemplate, clipboardError, true))
+					continue;
+
+				panel.httpController.ScheduleDownload(httpTemplate, false);
+			}
+			panel.httpController.WaitDownloads();
+		}
+
+		return TRUE;
+	}
+
 	return FALSE;
 }
 
@@ -90,6 +185,7 @@ intptr_t HTTPViewerController::ProcessEventW(const ProcessViewerEventInfo* Info)
 		{
 			currentlyOpenId = Info->ViewerID;
 
+			// check if it is the case that the editor was switched to a viewer
 			const auto& editorController = panel.editorController;
 			bool sameFile = false;
 			try
@@ -145,13 +241,14 @@ intptr_t HTTPViewerController::ProcessEventW(const ProcessViewerEventInfo* Info)
 				break;
 			ids.erase(Info->ViewerID);
 
+			fileBuffer.RemoveViewerData(Info->ViewerID);
+
 			if (dataItems.contains(Info->ViewerID))
 			{
 				CURL* curl = dataItems[Info->ViewerID].curl;
 
 				if (std::shared_ptr<DldData> dldData = panel.httpController.GetCompletedDownload(curl))
 					panel.httpController.CleanupDownload(curl, dldData, false);
-
 				dataItems.erase(Info->ViewerID);
 			}
 		} break;

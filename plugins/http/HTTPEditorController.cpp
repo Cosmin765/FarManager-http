@@ -1,6 +1,7 @@
 ﻿#include "HTTPEditorController.hpp"
 #include "HTTP.hpp"
 
+
 HTTPEditorController::HTTPEditorController(HTTPclass& panel) : panel(panel) {}
 
 
@@ -258,6 +259,7 @@ intptr_t HTTPEditorController::ProcessEventW(const ProcessEditorEventInfo* Info)
 	return FALSE;
 }
 
+
 void HTTPEditorController::OpenEditor(const OpenData& data)
 {
 	PsInfo.Editor(data.filename.c_str(), data.panelTitle.c_str(), 0, 0, -1, -1, EF_NONMODAL | EF_ENABLE_F6 | EF_DELETEONLYFILEONCLOSE | EF_IMMEDIATERETURN | EF_LOCKED, 1, 1, CP_DEFAULT);
@@ -269,6 +271,12 @@ void HTTPEditorController::OpenEditor(const OpenData& data)
 }
 
 
+bool HTTPEditorController::IsAnyEditorOpen() const
+{
+	return currentlyOpenId != -1;
+}
+
+
 string HTTPEditorController::GetFilename(intptr_t editorId) const
 {
 	intptr_t requiredSize = PsInfo.EditorControl(editorId, ECTL_GETFILENAME, {}, {});
@@ -276,12 +284,6 @@ string HTTPEditorController::GetFilename(intptr_t editorId) const
 	filename.resize(requiredSize - 1);
 	PsInfo.EditorControl(editorId, ECTL_GETFILENAME, requiredSize, filename.data());
 	return filename;
-}
-
-
-bool HTTPEditorController::IsAnyEditorOpen() const
-{
-	return currentlyOpenId != -1;
 }
 
 

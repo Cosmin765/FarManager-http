@@ -18,8 +18,8 @@ public:
 	int ProcessKey(const INPUT_RECORD* Rec);
 	intptr_t ProcessEventW(const ProcessEditorEventInfo* Info);
 	void OpenEditor(const OpenData& data);
-	string GetFilename(intptr_t editorId) const;
 	bool IsAnyEditorOpen() const;
+	string GetFilename(intptr_t editorId) const;
 	const OpenData& GetF6PassData() const;
 	
 private:
