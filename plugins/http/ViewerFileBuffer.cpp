@@ -322,10 +322,10 @@ void ViewerFileBuffer::IndexCurrentFile()
 			lastProgressReport = now;
 		}
 
-		PsInfo.AdvControl(&MainGuid, ACTL_SETPROGRESSSTATE, TBPS_NOPROGRESS, {});
-
 		start = end + 1;
 	}
+
+	PsInfo.AdvControl(&MainGuid, ACTL_SETPROGRESSSTATE, TBPS_NOPROGRESS, {});
 }
 
 
