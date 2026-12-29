@@ -49,4 +49,6 @@ enum {
   MRequest,
   MOpenSelection,
   MSelect,
+
+  MShowPartial,
 };

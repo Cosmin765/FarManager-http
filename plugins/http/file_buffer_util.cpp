@@ -116,6 +116,8 @@ bool SelectNextHash(FileBuffer* fileBuffer, bool forward)
 	}
 	while (CurLine >= 0);
 
+	PsInfo.AdvControl(&MainGuid, ACTL_SETPROGRESSSTATE, TBPS_NOPROGRESS, {});
+
 	if (!found_hash())
 		return false;
 

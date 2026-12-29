@@ -220,6 +220,7 @@ bool HTTPController::ScheduleDownload(HTTPTemplate& httpTemplate, bool edit)
 void HTTPController::WaitDownloadsThread()
 {
 	dldShouldCancel = false;
+	showPartialResponse = false;
 	ResumeDownloads();
 
 	std::deque<std::pair<CURL*, std::shared_ptr<DldData>>> currentlyCompletedDownloads;
@@ -343,9 +344,10 @@ bool HTTPController::AreDownloadsPaused()
 }
 
 
-void HTTPController::CancelDownloads()
+void HTTPController::CancelDownloads(bool showPartial)
 {
 	dldShouldCancel = true;
+	showPartialResponse = showPartial;
 	std::shared_lock lock(downloadsInProgressMutex);
 	for (const auto& [curl, dldData] : downloadsInProgress)
 	{
@@ -396,6 +398,12 @@ std::shared_ptr<DldData> HTTPController::GetCompletedDownload(CURL* curl) const
 bool HTTPController::ShouldDownloadsCancel() const
 {
 	return dldShouldCancel;
+}
+
+
+bool HTTPController::ShouldShowPartialResponse() const
+{
+	return showPartialResponse;
 }
 
 

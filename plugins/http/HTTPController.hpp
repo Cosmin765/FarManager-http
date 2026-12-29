@@ -27,13 +27,14 @@ public:
 	void ResumeDownloads();
 	void PauseDownloads();
 	bool AreDownloadsPaused();
-	void CancelDownloads();
+	void CancelDownloads(bool showPartial = false);
 	uint64_t GetCumulatedDownloadsBytes() const;
 	size_t GetDownloadsInProgressCount() const;
 	std::shared_ptr<DldData> GetOneDownload() const;
 	std::shared_ptr<DldData> GetCompletedDownload(CURL* curl) const;
 	uint64_t GetDownloadsSpeed() const; // returns b/s
 	bool ShouldDownloadsCancel() const;
+	bool ShouldShowPartialResponse() const;
 	bool AreDownloadsInProgress() const;
 
 	static ContentType GetHTTPContentType(CURL* curl);
@@ -57,6 +58,7 @@ private:
 	std::unordered_map<CURL*, std::unique_ptr<CurlProgressArgument>> curlProgressArguments;
 
 	std::atomic<bool> dldShouldCancel = false;
+	std::atomic<bool> showPartialResponse = false;
 	std::atomic<bool> dldInProgress = false;
 	std::atomic<HANDLE> dldShouldRun = CreateEvent({}, TRUE, FALSE, {});
 

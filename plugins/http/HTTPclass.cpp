@@ -390,11 +390,22 @@ void HTTPclass::FireCancelDialog()
 	httpController.PauseDownloads();
 	PsInfo.AdvControl(&MainGuid, ACTL_SETPROGRESSSTATE, TBPS_PAUSED, {});
 	PluginDialogBuilder Builder(PsInfo, MainGuid, ConfigDialogGuid, MCancelDownload, TEXT("Download_Cancel"), {}, {}, FDLG_WARNING);
-	Builder.AddOKCancel(MYes, MNo);
-	if (Builder.ShowDialog())
+
+	int buttonIds[] = { MYes, MNo, MShowPartial };
+	constexpr intptr_t D_YES = 0;
+	constexpr intptr_t D_NO = 1;
+	constexpr intptr_t D_SHOW_PARTIAL = 2;
+
+	Builder.AddButtons(std::size(buttonIds), buttonIds, D_NO);
+
+	intptr_t result = Builder.ShowDialogEx();
+
+	if (result == D_YES || result == D_SHOW_PARTIAL)
 	{
-		httpController.CancelDownloads();
+		PsInfo.AdvControl(&MainGuid, ACTL_SETPROGRESSSTATE, TBPS_NOPROGRESS, {});
+		httpController.CancelDownloads(result == D_SHOW_PARTIAL);
 	}
+	PsInfo.AdvControl(&MainGuid, ACTL_SETPROGRESSSTATE, TBPS_NORMAL, {});
 	httpController.ResumeDownloads();  // allow the download thread to continue
 }
 
@@ -852,7 +863,8 @@ bool HTTPclass::ProcessResponse(CURL* curl, std::shared_ptr<DldData> dldData)
 	processingResponse = true;
 	SCOPE_EXIT{ processingResponse = false; };
 	const auto& curlCode = dldData->result;
-	if (curlCode != CURLE_OK)
+	bool partialStateOk = curlCode == CURLE_ABORTED_BY_CALLBACK && httpController.ShouldShowPartialResponse();
+	if (curlCode != CURLE_OK && !partialStateOk)
 	{
 		if (curlCode != CURLE_ABORTED_BY_CALLBACK && !httpController.ShouldDownloadsCancel())
 		{
