@@ -263,7 +263,7 @@ void ViewerFileBuffer::IndexCurrentFile()
 	const std::byte* base = MappedFile();
 	const std::byte* start = base;
 	const std::byte* end;
-	int32_t diff;
+	int64_t diff;
 
 	auto currentStartCharPos = [&]() -> size_t
 		{
