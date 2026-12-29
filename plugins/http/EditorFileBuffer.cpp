@@ -23,7 +23,7 @@ void EditorFileBuffer::SetEditorId(intptr_t editorId)
 }
 
 
-std::optional<string> EditorFileBuffer::GetLineString(intptr_t lineNo, bool includeEOL)
+std::optional<string_view> EditorFileBuffer::GetLineString(intptr_t lineNo, bool includeEOL)
 {
 	egs.StringNumber = lineNo;
 
@@ -47,7 +47,7 @@ std::optional<string> EditorFileBuffer::GetLineString(intptr_t lineNo, bool incl
 	}
 	else
 	{
-		return string(egs.StringText, egs.StringLength);
+		return string_view(egs.StringText, egs.StringLength);
 	}
 }
 
@@ -63,6 +63,13 @@ intptr_t EditorFileBuffer::GetCurrentLinePosition()
 {
 	PsInfo.EditorControl(editorId, ECTL_GETINFO, {}, &editorInfo);
 	return editorInfo.CurPos;
+}
+
+
+intptr_t EditorFileBuffer::GetLinesCount()
+{
+	PsInfo.EditorControl(editorId, ECTL_GETINFO, {}, &editorInfo);
+	return editorInfo.TotalLines;
 }
 
 

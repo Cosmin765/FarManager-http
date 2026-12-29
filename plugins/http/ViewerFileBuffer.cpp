@@ -28,7 +28,7 @@ void ViewerFileBuffer::RemoveViewerData(intptr_t viewerId)
 }
 
 
-std::optional<string> ViewerFileBuffer::GetLineString(intptr_t lineNo, bool includeEOL)
+std::optional<string_view> ViewerFileBuffer::GetLineString(intptr_t lineNo, bool includeEOL)
 {
 	const auto& lineInfos = GetLineInfos();
 	if (lineNo < 0 || lineNo >= lineInfos.size())
@@ -36,14 +36,14 @@ std::optional<string> ViewerFileBuffer::GetLineString(intptr_t lineNo, bool incl
 
 	const auto& lineInfo = lineInfos[lineNo];
 
-	string line = DecodeBuffer(lineInfo.StartBytePos, lineInfo.StartBytePos + lineInfo.LengthBytes);
+	lineBuffer = DecodeBuffer(lineInfo.StartBytePos, lineInfo.StartBytePos + lineInfo.LengthBytes);
 
 	if (!includeEOL && lineInfo.EOL != nullptr)
 	{
-		line = line.substr(0, line.size() - wcslen(lineInfo.EOL));
+		return string_view(lineBuffer).substr(0, lineBuffer.size() - wcslen(lineInfo.EOL));
 	}
 
-	return line;
+	return lineBuffer;
 }
 
 
@@ -56,6 +56,12 @@ intptr_t ViewerFileBuffer::GetCurrentLineNo()
 intptr_t ViewerFileBuffer::GetCurrentLinePosition()
 {
 	return GetViewerData()->currentLinePos;
+}
+
+
+intptr_t ViewerFileBuffer::GetLinesCount()
+{
+	return GetLineInfos().size();
 }
 
 
@@ -240,58 +246,84 @@ const std::vector<LineInfo>& ViewerFileBuffer::GetLineInfos()
 	auto& viewerData = *GetViewerData();
 
 	if (viewerData._lineInfos.size() == 0)
-	{
-		// scan the mapped file, to build the LineInfo structures
+		IndexCurrentFile();
 
-		const ViewerInfo& viewerInfo = GetViewerInfo();
+	return viewerData._lineInfos;
+}
 
-		const std::byte* base = MappedFile();
-		const std::byte* start = base;
-		const std::byte* end;
-		int32_t diff;
 
-		auto currentStartCharPos = [&]() -> size_t
-			{
-				if (viewerData._lineInfos.size() == 0)
-				{
-					return 0;
-				}
-				const auto& it = viewerData._lineInfos.back();
-				return it.StartCharPos + it.LengthChars;
-			};
+void ViewerFileBuffer::IndexCurrentFile()
+{
+	// scan the mapped file, to build the LineInfo structures
 
-		while (diff = start - base, diff < viewerInfo.FileSize)
+	auto& viewerData = *GetViewerData();
+
+	const ViewerInfo& viewerInfo = GetViewerInfo();
+
+	const std::byte* base = MappedFile();
+	const std::byte* start = base;
+	const std::byte* end;
+	int32_t diff;
+
+	auto currentStartCharPos = [&]() -> size_t
 		{
-			end = static_cast<const std::byte*>(memchr(start, '\n', viewerInfo.FileSize - diff));
-
-			if (end == nullptr)
+			if (viewerData._lineInfos.size() == 0)
 			{
-				// last one
-				viewerData._lineInfos.emplace_back(LineInfo{
-					.LineNo = viewerData._lineInfos.size(),
-					.StartBytePos = static_cast<size_t>(start - base),
-					.LengthBytes = static_cast<size_t>((base + viewerInfo.FileSize) - start),
-					.StartCharPos = currentStartCharPos(),
-					.LengthChars = DecodedBufferSize(start - base),
-					.EOL = nullptr,
-					});
-				break;
+				return 0;
 			}
+			const auto& it = viewerData._lineInfos.back();
+			return it.StartCharPos + it.LengthChars;
+		};
 
+	uint64_t lastProgressReport = 0;
+
+	while (diff = start - base, diff < viewerInfo.FileSize)
+	{
+		end = static_cast<const std::byte*>(memchr(start, '\n', viewerInfo.FileSize - diff));
+
+		if (end == nullptr)
+		{
+			// last one
 			viewerData._lineInfos.emplace_back(LineInfo{
 				.LineNo = viewerData._lineInfos.size(),
 				.StartBytePos = static_cast<size_t>(start - base),
-				.LengthBytes = static_cast<size_t>(end - start) + 1,
+				.LengthBytes = static_cast<size_t>((base + viewerInfo.FileSize) - start),
 				.StartCharPos = currentStartCharPos(),
-				.LengthChars = DecodedBufferSize(start - base, end - base + 1),
-				.EOL = L"\n",
+				.LengthChars = DecodedBufferSize(start - base),
+				.EOL = nullptr,
 				});
-
-			start = end + 1;
+			break;
 		}
-	}
 
-	return viewerData._lineInfos;
+		viewerData._lineInfos.emplace_back(LineInfo{
+			.LineNo = viewerData._lineInfos.size(),
+			.StartBytePos = static_cast<size_t>(start - base),
+			.LengthBytes = static_cast<size_t>(end - start) + 1,
+			.StartCharPos = currentStartCharPos(),
+			.LengthChars = DecodedBufferSize(start - base, end - base + 1),
+			.EOL = L"\n",
+			});
+
+		uint64_t now = PsInfo.FSF->FarClock();
+		if (now - lastProgressReport > 500000)
+		{
+			// update taskbar
+			ProgressValue pv = { sizeof(ProgressValue) };
+			pv.Completed = end - base;
+			pv.Total = viewerInfo.FileSize;
+			PsInfo.AdvControl(&MainGuid, ACTL_SETPROGRESSVALUE, 0, &pv);
+
+			// display progress
+			string msg = std::format(L"Indexing file {} / {} bytes [{:.2f}%]", end - base, viewerInfo.FileSize, 100 * (float)(end - base) / viewerInfo.FileSize);
+
+			const wchar_t* MsgItems[]{ TEXT(""), msg.c_str() };
+			PsInfo.Message(&MainGuid, &DldInfoMsg, 0, TEXT("IndexProgress"), MsgItems, std::size(MsgItems), 0);
+
+			lastProgressReport = now;
+		}
+
+		start = end + 1;
+	}
 }
 
 

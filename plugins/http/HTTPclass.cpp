@@ -831,7 +831,7 @@ intptr_t HTTPclass::ProcessSynchroEventW(SynchroAction* action)
 				// display downloads count
 				string msg = std::format(L"Executing in parallel {} requests", httpController.GetDownloadsInProgressCount());
 
-				const wchar_t* MsgItems[]{ TEXT("Executing "), msg.c_str(), dlSpeedMsg.c_str() };
+				const wchar_t* MsgItems[]{ TEXT(""), msg.c_str(), dlSpeedMsg.c_str() };
 				PsInfo.Message(&MainGuid, &DldInfoMsg, 0, TEXT("DldProgress"), MsgItems, std::size(MsgItems), 0);
 			}
 		} break;

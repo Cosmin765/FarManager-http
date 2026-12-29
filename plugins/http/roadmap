@@ -1,0 +1,10 @@
+Ideas:
+1. Support for the human-readable .http file format
+2. Add "Secret" retention mode, that uses Windows Credential Manager/DPAPI -> this enables login
+3. Variables loaded and templated from files (e.g. file can contain list of hashes, they are loaded and a template says how they should be passed as the request body)
+4. cURL import/export (parse from curl/export to curl syntax)
+5. Add pause functionality, loading only the downloaded part, and allow then downloading the rest
+6. Check ProcessConsoleInputW in order to build functionality for the HTTPViewer - DONE
+7. Display HTTPS certificate authority info
+8. Add the other HTTP verbs
+9. Add hotkey for panel (viewer|editor) reloading

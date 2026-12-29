@@ -237,11 +237,11 @@ intptr_t HTTPViewerController::ProcessEventW(const ProcessViewerEventInfo* Info)
 		} break;
 	case VE_CLOSE:
 		{
+			fileBuffer.RemoveViewerData(Info->ViewerID);
+
 			if (!ids.contains(Info->ViewerID))
 				break;
 			ids.erase(Info->ViewerID);
-
-			fileBuffer.RemoveViewerData(Info->ViewerID);
 
 			if (dataItems.contains(Info->ViewerID))
 			{

@@ -544,10 +544,11 @@ void HTTPController::CurlPerformDaemon()
 		if (!ShouldDownloadsCancel())
 		{
 			// send event at most once every 100ms
-			if (dlEvents.size() == 0 || (PsInfo.FSF->FarClock() - dlEvents.back().first) > 100000)
+			uint64_t now = PsInfo.FSF->FarClock();
+			if (dlEvents.size() == 0 || (now - dlEvents.back().first) > 100000)
 			{
 				TrimDownloadEvents();
-				dlEvents.push_back({ PsInfo.FSF->FarClock(), GetCumulatedDownloadsBytes() });
+				dlEvents.push_back({ now, GetCumulatedDownloadsBytes() });
 				SynchroService::SendSynchroAction(SynchroActionType::SHOW_PROGRESS).Wait();
 			}
 		}

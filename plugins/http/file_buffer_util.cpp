@@ -7,8 +7,12 @@ bool SelectNextHash(FileBuffer* fileBuffer, bool forward)
 
 	intptr_t validStart = currentPos, validEnd = currentPos;
 	intptr_t CurLine = fileBuffer->GetCurrentLineNo();
+	intptr_t InitialLine = CurLine;
 
 	auto found_hash = [&]() { return validEnd - validStart >= 32; };
+
+	uint64_t lastProgressReport = 0;
+	intptr_t linesCount = fileBuffer->GetLinesCount();
 
 	do
 	{
@@ -16,7 +20,7 @@ bool SelectNextHash(FileBuffer* fileBuffer, bool forward)
 		if (!lineOpt.has_value())
 			return false;
 
-		const string& line = lineOpt.value();
+		const string_view& line = lineOpt.value();
 
 		const auto& selectionOpt = fileBuffer->GetSelection(CurLine);
 
@@ -89,6 +93,25 @@ bool SelectNextHash(FileBuffer* fileBuffer, bool forward)
 
 			--CurLine;
 			validEnd = -1;  // set it to the end of the previous line
+		}
+
+		// report progress
+		uint64_t now = PsInfo.FSF->FarClock();
+		if (now - lastProgressReport > 500000)
+		{
+			// update taskbar
+			ProgressValue pv = { sizeof(ProgressValue) };
+			pv.Completed = forward ? CurLine - InitialLine : InitialLine - CurLine;
+			pv.Total = forward ? linesCount - InitialLine : InitialLine;
+			PsInfo.AdvControl(&MainGuid, ACTL_SETPROGRESSVALUE, 0, &pv);
+
+			// display progress
+			string msg = std::format(L"Searching hash {} / {} lines [{:.2f}%]", pv.Completed, pv.Total, 100 * (float)pv.Completed / pv.Total);
+
+			const wchar_t* MsgItems[]{ TEXT(""), msg.c_str() };
+			PsInfo.Message(&MainGuid, &DldInfoMsg, 0, TEXT("HashSearchProgress"), MsgItems, std::size(MsgItems), 0);
+
+			lastProgressReport = now;
 		}
 	}
 	while (CurLine >= 0);
@@ -175,7 +198,7 @@ string GetSelectedText(FileBuffer* fileBuffer)
 			continue;
 
 		// extract line selection
-		const string& line = lineOpt.value();
+		const string_view& line = lineOpt.value();
 		string lineSelection;
 		if ((*selectionOpt).second >= 0)
 		{
