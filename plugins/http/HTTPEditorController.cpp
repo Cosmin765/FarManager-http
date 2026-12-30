@@ -220,6 +220,13 @@ intptr_t HTTPEditorController::ProcessEventW(const ProcessEditorEventInfo* Info)
 			string title;
 			if (auto it = dataItems.find(currentlyOpenId); it != dataItems.end())
 				title = it->second.panelTitle;
+			else
+			{
+				// obtain the current title
+				intptr_t requiredSize = PsInfo.EditorControl(currentlyOpenId, ECTL_GETTITLE, 0, NULL);
+				title.resize(requiredSize);
+				PsInfo.EditorControl(currentlyOpenId, ECTL_GETTITLE, requiredSize, title.data());
+			}
 
 			if (panel.httpController.IsHTTPTitle(title))
 			{

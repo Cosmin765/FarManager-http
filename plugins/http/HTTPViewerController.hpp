@@ -30,6 +30,8 @@ private:
 
 	HTTPDialogs::OpenSelectionDialogData osdd;
 
+	string lastHTTPFilename;
+	string lastHTTPTitle;
 	ViewerFileBuffer fileBuffer;
 
 	HTTPclass& panel;

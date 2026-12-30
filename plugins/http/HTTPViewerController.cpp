@@ -220,6 +220,16 @@ intptr_t HTTPViewerController::ProcessEventW(const ProcessViewerEventInfo* Info)
 			string title;
 			if (auto it = dataItems.find(currentlyOpenId); it != dataItems.end())
 				title = it->second.panelTitle;
+			else
+			{
+				try
+				{
+					const string& viewerFilename = GetFilename(currentlyOpenId);
+					if (std::filesystem::equivalent(viewerFilename, lastHTTPFilename))
+						title = lastHTTPTitle;
+				}
+				catch (...) {}
+			}
 
 			if (panel.httpController.IsHTTPTitle(title))
 			{
@@ -264,6 +274,8 @@ intptr_t HTTPViewerController::ProcessEventW(const ProcessViewerEventInfo* Info)
 
 void HTTPViewerController::OpenViewer(const OpenData& data)
 {
+	lastHTTPFilename = data.filename;
+	lastHTTPTitle = data.panelTitle;
 	PsInfo.Viewer(data.filename.c_str(), data.panelTitle.c_str(), 0, 0, -1, -1, VF_NONMODAL | VF_ENABLE_F6 | VF_DELETEONLYFILEONCLOSE | VF_IMMEDIATERETURN, CP_DEFAULT);
 	ViewerInfo viewerInfo = { sizeof(ViewerInfo) };
 	PsInfo.ViewerControl(-1, VCTL_GETINFO, {}, &viewerInfo);
