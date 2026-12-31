@@ -312,7 +312,7 @@ bool HTTPclass::DeserializeTemplateFromFile(const wchar_t* filename, HTTPTemplat
 		}
 		return false;
 	}
-	httpTemplate.Filename = Filename;
+	httpTemplate.filename = Filename;
 	return true;
 }
 
@@ -655,7 +655,7 @@ bool HTTPclass::PrepareTemplateArguments(HTTPTemplate& httpTemplate, bool& clipb
 		{
 			PluginDialogBuilder Builder(PsInfo, MainGuid, ConfigDialogGuid, MHTTPArgumentValue, TEXT("Argument_Retention"));
 
-			string fname = httpTemplate.Filename;
+			string fname = httpTemplate.filename;
 			if (fname.rfind(L'\\') != string::npos)
 				fname = fname.substr(fname.rfind(L'\\') + 1);
 			string tName = std::format(TEXT("Template Name: {}"), fname.substr(0, fname.size() - EXTENSION_LENGTH));
@@ -721,6 +721,31 @@ bool HTTPclass::PrepareTemplateArguments(HTTPTemplate& httpTemplate, bool& clipb
 			arg.value = trim(string(clipboardTextPtr));
 		}
 	}
+
+	if (httpTemplate.verb == HTTPVerb::POST)
+	{
+		// set body
+
+		string widePostdata;
+
+		PluginDialogBuilder Builder(PsInfo, MainGuid, ConfigDialogGuid, MHTTPPostdata, TEXT("HTTP_Postdata"));
+		Builder.AddEditField(widePostdata, 100, {}, false);
+		Builder.AddOKCancel(MOk, MCancel);
+
+		if (!Builder.ShowDialog())  // cancelled
+			return false;
+
+		httpTemplate.postdata = WideCharToMultiByte(widePostdata);
+
+		if (IsValidJSON(httpTemplate.postdata))
+		{
+			auto& headers = httpTemplate.requestHeaders;
+			Header header = { TEXT("content-type"), TEXT("application/json") };
+			if (std::find(headers.begin(), headers.end(), header) == headers.end())
+				httpTemplate.requestHeaders.push_back(header);
+		}
+	}
+
 	return true;
 }
 
@@ -743,7 +768,7 @@ intptr_t HTTPclass::ProcessPanelEventW(const ProcessPanelEventInfo* Info)
 			if (httpController.AreDownloadsInProgress())
 				return TRUE;
 
-			HTTPTemplate httpTemplate { .verb = HTTPVerb::GET, .url = url_p };
+			HTTPTemplate httpTemplate { .url = url_p, .verb = HTTPVerb::GET };
 
 			httpController.ScheduleDownload(httpTemplate, true);
 			httpController.WaitDownloads();
@@ -948,7 +973,8 @@ bool HTTPclass::ProcessResponse(CURL* curl, std::shared_ptr<DldData> dldData)
 				.filename = dldData->tempFile,
 				.panelTitle = panelTitle,
 				.curl = curl,
-				.templateFilename = dldData->httpTemplate.Filename
+				.httpTemplate = dldData->httpTemplate,
+				.requireUpRefreshFirst = dldData->fromRefresh,
 			};
 
 			// open response buffer in viewer/editor

@@ -7,4 +7,4 @@ Ideas:
 6. Check ProcessConsoleInputW in order to build functionality for the HTTPViewer - DONE
 7. Display HTTPS certificate authority info
 8. Add the other HTTP verbs
-9. Add hotkey for panel (viewer|editor) reloading
+9. Add hotkey for panel (viewer|editor) reloading - doing this

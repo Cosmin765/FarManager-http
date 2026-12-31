@@ -33,6 +33,9 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 
 	if (NonePressed && Key == VK_F6)
 	{
+		if (!Rec->Event.KeyEvent.bKeyDown)
+			return FALSE;
+
 		if (auto it = dataItems.find(currentlyOpenId); it != dataItems.end())
 			f6PassData = it->second;
 		return FALSE;
@@ -40,6 +43,9 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 
 	if (NonePressed && Key == VK_F5)
 	{
+		if (!Rec->Event.KeyEvent.bKeyDown)
+			return FALSE;
+
 		if (!ids.contains(currentlyOpenId))
 			return FALSE;
 
@@ -122,7 +128,7 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 				continue;
 
 			auto it = dataItems.find(currentlyOpenId);
-			bool foundInEditorData = it != dataItems.end() && it->second.templateFilename == httpTemplate.Filename;
+			bool foundInEditorData = it != dataItems.end() && it->second.httpTemplate.filename == httpTemplate.filename;
 			if (foundInEditorData && alreadySelected.size() == 0 || alreadySelected.contains(item.FileName))
 			{
 				osdd.selectedIndices.push_front(true);
@@ -168,6 +174,32 @@ int HTTPEditorController::ProcessKey(const INPUT_RECORD* Rec)
 				panel.httpController.ScheduleDownload(httpTemplate, true);
 			}
 			panel.httpController.WaitDownloads();
+		}
+
+		return TRUE;
+	}
+
+	if (OnlyAnyCtrlPressed && Key == 'R')
+	{
+		// reload content
+
+		if (auto it = dataItems.find(currentlyOpenId); it != dataItems.end())
+		{
+			if (it->second.requireUpRefreshFirst)
+			{
+				if (!Rec->Event.KeyEvent.bKeyDown)
+					it->second.requireUpRefreshFirst = false;  // reset, next turn will take action
+				return TRUE;
+			}
+
+			if (!Rec->Event.KeyEvent.bKeyDown)  // need key down, after reset
+				return TRUE;
+
+			const HTTPTemplate& httpTemplate = it->second.httpTemplate;
+			panel.httpController.ScheduleDownload(httpTemplate, true, true);
+			panel.httpController.WaitDownloads();
+
+			PsInfo.EditorControl(currentlyOpenId, ECTL_QUIT, {}, {});
 		}
 
 		return TRUE;

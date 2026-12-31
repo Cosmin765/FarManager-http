@@ -20,6 +20,8 @@ public:
 private:
 	intptr_t editorId;
 
+	string lineBuffer;
+
 	EditorGetString egs;
 	EditorInfo editorInfo;
 	EditorSelect editorSelect;

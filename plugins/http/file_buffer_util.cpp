@@ -14,11 +14,13 @@ bool SelectNextHash(FileBuffer* fileBuffer, bool forward)
 	uint64_t lastProgressReport = 0;
 	intptr_t linesCount = fileBuffer->GetLinesCount();
 
+	auto screen = PsInfo.SaveScreen(0, 0, -1, -1);
+
 	do
 	{
 		const auto& lineOpt = fileBuffer->GetLineString(CurLine);
 		if (!lineOpt.has_value())
-			return false;
+			break;
 
 		const string_view& line = lineOpt.value();
 
@@ -116,6 +118,7 @@ bool SelectNextHash(FileBuffer* fileBuffer, bool forward)
 	}
 	while (CurLine >= 0);
 
+	PsInfo.RestoreScreen(screen);
 	PsInfo.AdvControl(&MainGuid, ACTL_SETPROGRESSSTATE, TBPS_NOPROGRESS, {});
 
 	if (!found_hash())

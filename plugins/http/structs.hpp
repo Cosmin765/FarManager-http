@@ -117,12 +117,13 @@ using Header = std::pair<string, string>;
 
 struct HTTPTemplate
 {
-	HTTPVerb verb{};
 	string url;
+	string filename;  // not serialized
+	std::string postdata;  // http body
 	std::vector<HTTPArgument> arguments;
 	std::vector<Header> requestHeaders;
+	HTTPVerb verb{};
 	bool skipVerifySSL = false;
-	string Filename;  // not serialized
 	bool needsConverting = false;
 
 	void Serialize(std::vector<uint8_t>& buffer) const
@@ -236,10 +237,10 @@ struct DldData
 {
 	HTTPTemplate httpTemplate;
 	bool edit = false;
+	bool fromRefresh = false;
 	const std::string url;
 	const string wideUrl;
 	curl_slist* headers = nullptr;
-	std::string postdata;
 	CURLcode result = CURLE_ABORTED_BY_CALLBACK;
 	HANDLE completed = CreateEvent({}, TRUE, FALSE, {});
 	wchar_t tempFile[MAX_PATH + 1]{};
@@ -247,8 +248,8 @@ struct DldData
 	std::atomic<curl_off_t> dlnow = 0;
 	std::atomic<curl_off_t> dltotal = 0;
 
-	DldData(HTTPTemplate _httpTemplate, bool _edit, std::string _url, string _wideUrl)
-		: httpTemplate(std::move(_httpTemplate)), edit(_edit), url(std::move(_url)), wideUrl(std::move(_wideUrl)) {}
+	DldData(HTTPTemplate _httpTemplate, bool _edit, bool _fromRefresh, std::string _url, string _wideUrl)
+		: httpTemplate(std::move(_httpTemplate)), edit(_edit), fromRefresh(_fromRefresh), url(std::move(_url)), wideUrl(std::move(_wideUrl)) { }
 };
 
 struct OpenData
@@ -256,8 +257,9 @@ struct OpenData
 	string filename;
 	string panelTitle;
 	CURL* curl;
-	string templateFilename;
+	HTTPTemplate httpTemplate;
 	std::string infoBuffer;
+	bool requireUpRefreshFirst;
 };
 
 static bool test_StringSerializer()
@@ -289,9 +291,9 @@ static bool test_HTTPTemplateSerializer()
 		});
 
 	HTTPTemplate t{
-		.verb = HTTPVerb::GET,
 		.url = TEXT("http://localhost:8000/sample.json"),
 		.arguments = arguments,
+		.verb = HTTPVerb::GET,
 	};
 
 	std::vector<uint8_t> buffer;

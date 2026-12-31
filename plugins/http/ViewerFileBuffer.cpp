@@ -277,6 +277,8 @@ void ViewerFileBuffer::IndexCurrentFile()
 
 	uint64_t lastProgressReport = 0;
 
+	auto screen = PsInfo.SaveScreen(0, 0, -1, -1); screen = PsInfo.SaveScreen(0, 0, -1, -1);
+
 	while (diff = start - base, diff < viewerInfo.FileSize)
 	{
 		end = static_cast<const std::byte*>(memchr(start, '\n', viewerInfo.FileSize - diff));
@@ -325,6 +327,7 @@ void ViewerFileBuffer::IndexCurrentFile()
 		start = end + 1;
 	}
 
+	PsInfo.RestoreScreen(screen);
 	PsInfo.AdvControl(&MainGuid, ACTL_SETPROGRESSSTATE, TBPS_NOPROGRESS, {});
 }
 

@@ -21,7 +21,7 @@ public:
 	HTTPController(HTTPclass& panel);
 	~HTTPController();
 
-	bool ScheduleDownload(HTTPTemplate& httpTemplate, bool edit = false);
+	bool ScheduleDownload(const HTTPTemplate& httpTemplate, bool edit = false, bool fromRefresh = false);
 	void WaitDownloads();
 	void CleanupDownload(CURL* curl, std::shared_ptr<DldData> dldData, bool removeFile = true);
 	void ResumeDownloads();

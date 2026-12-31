@@ -87,7 +87,7 @@ static int CurlProgressCallback(void* clientp, curl_off_t dltotal, curl_off_t dl
 }
 
 
-bool HTTPController::ScheduleDownload(HTTPTemplate& httpTemplate, bool edit)
+bool HTTPController::ScheduleDownload(const HTTPTemplate& httpTemplate, bool edit, bool fromRefresh)
 {
 	if (!curlm)  // not initialised
 	{
@@ -105,11 +105,11 @@ bool HTTPController::ScheduleDownload(HTTPTemplate& httpTemplate, bool edit)
 	std::string url = httpTemplate.GetFullUrl(curl);
 	string wideUrl = MultiByteToWideChar(url);
 
-	auto dldData = std::make_shared<DldData>(httpTemplate, edit, url, wideUrl);
+	auto dldData = std::make_shared<DldData>(httpTemplate, edit, fromRefresh, url, wideUrl);
 
 	if (httpTemplate.verb != HTTPVerb::HEAD)
 	{
-		string_view fname = httpTemplate.Filename;
+		string_view fname = httpTemplate.filename;
 		if (fname.rfind(L'\\') != string::npos)
 			fname = fname.substr(fname.rfind(L'\\') + 1);
 
@@ -149,45 +149,21 @@ bool HTTPController::ScheduleDownload(HTTPTemplate& httpTemplate, bool edit)
 	{
 	case HTTPVerb::HEAD:
 
-		// sends a HEAD request
 		curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, NULL);
 		curl_easy_setopt(curl, CURLOPT_WRITEDATA, NULL);
 		curl_easy_setopt(curl, CURLOPT_NOBODY, 1);
 
 		break;
 	case HTTPVerb::POST:
-		{
-			string widePostdata;
+		curl_easy_setopt(curl, CURLOPT_NOBODY, 0L);
+		curl_easy_setopt(curl, CURLOPT_POST, 1L);
+		curl_easy_setopt(curl, CURLOPT_POSTFIELDS, httpTemplate.postdata.c_str());
 
-			PluginDialogBuilder Builder(PsInfo, MainGuid, ConfigDialogGuid, MHTTPPostdata, TEXT("HTTP_Postdata"));
-			Builder.AddEditField(widePostdata, 100, {}, false);
-			Builder.AddOKCancel(MOk, MCancel);
-			bool dlgResult = Builder.ShowDialog();
-
-			if (!dlgResult)
-			{ // cancelled
-				CleanupDownload(curl, dldData);
-				return false;
-			}
-
-			dldData->postdata = WideCharToMultiByte(widePostdata);
-
-			if (IsValidJSON(dldData->postdata))
-			{
-				auto& headers = httpTemplate.requestHeaders;
-				Header header = { TEXT("content-type"), TEXT("application/json") };
-				if (std::find(headers.begin(), headers.end(), header) == headers.end())
-					httpTemplate.requestHeaders.push_back(header);
-			}
-
-			curl_easy_setopt(curl, CURLOPT_NOBODY, 0L);
-			curl_easy_setopt(curl, CURLOPT_POST, 1L);
-			curl_easy_setopt(curl, CURLOPT_POSTFIELDS, dldData->postdata.c_str());
-		}
 		break;
 	case HTTPVerb::GET:
 		curl_easy_setopt(curl, CURLOPT_NOBODY, 0L);
 		curl_easy_setopt(curl, CURLOPT_HTTPGET, 1L);
+
 		break;
 	default:
 		std::unreachable();

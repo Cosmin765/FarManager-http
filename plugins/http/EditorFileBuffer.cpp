@@ -39,11 +39,11 @@ std::optional<string_view> EditorFileBuffer::GetLineString(intptr_t lineNo, bool
 
 	if (includeEOL)
 	{
-		string line;
-		line.reserve(egs.StringLength + wcslen(egs.StringEOL));
-		line = concat(line, egs.StringText);
-		line = concat(line, egs.StringEOL);
-		return line;
+		lineBuffer = {};
+		lineBuffer.reserve(egs.StringLength + wcslen(egs.StringEOL));
+		lineBuffer = concat(lineBuffer, egs.StringText);
+		lineBuffer = concat(lineBuffer, egs.StringEOL);
+		return lineBuffer;
 	}
 	else
 	{
