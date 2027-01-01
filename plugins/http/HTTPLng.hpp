@@ -51,4 +51,7 @@ enum {
   MSelect,
 
   MShowPartial,
+
+  MExport,  // short version
+  MCurlExport,
 };

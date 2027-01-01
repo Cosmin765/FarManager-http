@@ -107,9 +107,9 @@ bool HTTPController::ScheduleDownload(const HTTPTemplate& httpTemplate, bool edi
 
 	auto dldData = std::make_shared<DldData>(httpTemplate, edit, fromRefresh, url, wideUrl);
 
-	if (httpTemplate.verb != HTTPVerb::HEAD)
+	if (dldData->httpTemplate.verb != HTTPVerb::HEAD)
 	{
-		string_view fname = httpTemplate.filename;
+		string_view fname = dldData->httpTemplate.filename;
 		if (fname.rfind(L'\\') != string::npos)
 			fname = fname.substr(fname.rfind(L'\\') + 1);
 
@@ -130,12 +130,13 @@ bool HTTPController::ScheduleDownload(const HTTPTemplate& httpTemplate, bool edi
 	}
 
 	curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+	curl_easy_setopt(curl, CURLOPT_COOKIEFILE, "");
+	curl_easy_setopt(curl, CURLOPT_CERTINFO, 1L);
+	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, dldData->httpTemplate.disableRedirects ? 0L : 1L);
 	curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
 	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, CurlWriteCallback);
 	curl_easy_setopt(curl, CURLOPT_WRITEDATA, dldData->tempFileHandle);
 	curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, CurlProgressCallback);
-
 	curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, dldData->httpTemplate.skipVerifySSL ? 0L : 1L);
 	curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
 
@@ -145,7 +146,7 @@ bool HTTPController::ScheduleDownload(const HTTPTemplate& httpTemplate, bool edi
 		).first->second;
 	curl_easy_setopt(curl, CURLOPT_XFERINFODATA, progressArg.get());
 
-	switch (httpTemplate.verb)
+	switch (dldData->httpTemplate.verb)
 	{
 	case HTTPVerb::HEAD:
 
@@ -157,7 +158,7 @@ bool HTTPController::ScheduleDownload(const HTTPTemplate& httpTemplate, bool edi
 	case HTTPVerb::POST:
 		curl_easy_setopt(curl, CURLOPT_NOBODY, 0L);
 		curl_easy_setopt(curl, CURLOPT_POST, 1L);
-		curl_easy_setopt(curl, CURLOPT_POSTFIELDS, httpTemplate.postdata.c_str());
+		curl_easy_setopt(curl, CURLOPT_POSTFIELDS, dldData->httpTemplate.postdata.c_str());
 
 		break;
 	case HTTPVerb::GET:
@@ -169,7 +170,7 @@ bool HTTPController::ScheduleDownload(const HTTPTemplate& httpTemplate, bool edi
 		std::unreachable();
 	}
 
-	dldData->headers = httpTemplate.GetHeadersList();
+	dldData->headers = dldData->httpTemplate.GetHeadersList();
 	curl_easy_setopt(curl, CURLOPT_HTTPHEADER, dldData->headers);
 
 	{
@@ -314,9 +315,63 @@ void HTTPController::PauseDownloads()
 }
 
 
-bool HTTPController::AreDownloadsPaused()
+bool HTTPController::AreDownloadsPaused() const
 {
 	return WaitForSingleObject(dldShouldRun, 0) != WAIT_OBJECT_0;
+}
+
+
+void ReplaceStringInPlace(std::string& s, const std::string& from, const std::string& to)
+{
+	size_t pos = 0;
+	while ((pos = s.find(from, pos)) != std::string::npos)
+	{
+		s.replace(pos, from.length(), to);
+		pos += to.length(); // skip past the replacement
+	}
+}
+
+
+std::string HTTPController::ConstructCurlCommand(const HTTPTemplate& httpTemplate, CURL* curl) const
+{
+	std::string command = httpTemplate.disableRedirects ? "curl \\\n" : "curl -L \\\n";
+
+	// method
+	command += std::format("  -X {} \\\n", httpTemplate.VerbStr());
+
+	if (httpTemplate.verb == HTTPVerb::HEAD)
+	{
+		command += "  --head \\\n";
+	}
+	else if (httpTemplate.verb == HTTPVerb::POST)
+	{
+		std::string postdata = httpTemplate.postdata;
+		ReplaceStringInPlace(postdata, "\'", "\\\'");
+		command += std::format("  --data '{}' \\\n", postdata);
+	}
+
+	// headers
+	curl_slist* headers = httpTemplate.GetHeadersList();
+	curl_slist* each = headers;
+	while (each)
+	{
+		std::string header = each->data;
+		ReplaceStringInPlace(header, "\'", "\\\'");
+		command += std::format("  -H \'{}\' \\\n", header);
+		each = each->next;
+	}
+	curl_slist_free_all(headers);
+
+	// insecure, daca e
+	if (httpTemplate.skipVerifySSL)
+	{
+		command += "  --insecure \\\n";
+	}
+
+	// url
+	command += std::format("  '{}'\n", httpTemplate.GetFullUrl(curl));
+
+	return command;
 }
 
 
@@ -413,7 +468,8 @@ ContentType HTTPController::GetHTTPContentType(CURL* curl)
 		return ContentType::Other;
 }
 
-std::vector<std::pair<std::string, std::string>> HTTPController::GetAllHeaders(CURL* curl)
+
+std::vector<std::pair<std::string, std::string>> HTTPController::GetAllResponseHeaders(CURL* curl)
 {
 	curl_header* prev = nullptr;
 	curl_header* h;
@@ -427,14 +483,34 @@ std::vector<std::pair<std::string, std::string>> HTTPController::GetAllHeaders(C
 }
 
 
+std::vector<std::string> HTTPController::GetAllCookies(CURL* curl)
+{
+	std::vector<std::string> cookiesVec;
+	curl_slist* cookies = NULL;
+	CURLcode result = curl_easy_getinfo(curl, CURLINFO_COOKIELIST, &cookies);
+	if (result == CURLE_OK && cookies)
+	{
+		curl_slist* each = cookies;
+		while (each)
+		{
+			cookiesVec.push_back(each->data);
+			each = each->next;
+		}
+		curl_slist_free_all(cookies);
+	}
+	return cookiesVec;
+}
+
+
 std::string HTTPController::GetInfoBuffer(CURL* curl)
 {
 	std::string buffer;
 	long httpCode = 0;
 	curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
-	buffer += std::format("Status code: {}\n", httpCode);
 
-	buffer += "\n--------------\n\n";
+	buffer += "[Basic Info]\n\n";
+
+	buffer += std::format("Status code: {}\n\n", httpCode);
 
 	char* destinationIp;
 	curl_easy_getinfo(curl, CURLINFO_PRIMARY_IP, &destinationIp);
@@ -448,12 +524,42 @@ std::string HTTPController::GetInfoBuffer(CURL* curl)
 	curl_easy_getinfo(curl, CURLINFO_EFFECTIVE_URL, &effectiveUrl);
 	buffer += std::format("Effective URL: {}\n", effectiveUrl);
 
-	buffer += "\n--------------\n\n";
+	buffer += "\n[Headers]\n\n";
 
-	for (const auto& [name, value] : GetAllHeaders(curl))
+	for (const auto& [name, value] : GetAllResponseHeaders(curl))
 	{
 		buffer += name + ": " + value + "\n";
 	}
+
+	const auto& cookies = GetAllCookies(curl);
+
+	if (cookies.size() > 0)
+	{
+		buffer += "\n[Cookies]\n\n";
+
+		buffer += "domain\tinclude_subdomains\tpath\tsecure\texpiration\tname\tvalue\n";
+
+		buffer += "--------------\n";
+
+		for (const auto& cookie : cookies)
+			buffer += cookie + "\n";
+	}
+
+	curl_certinfo* ci;
+
+	if (curl_easy_getinfo(curl, CURLINFO_CERTINFO, &ci) == CURLE_OK)
+	{
+		buffer += "\n[Certificate Authority]\n\n";
+
+		for (size_t i = 0; i < ci->num_of_certs; i++)
+		{
+			curl_slist* slist;
+
+			for (slist = ci->certinfo[i]; slist; slist = slist->next)
+				buffer += std::format("{}\n", slist->data);
+		}
+	}
+
 	return buffer;
 }
 

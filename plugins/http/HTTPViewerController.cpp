@@ -183,24 +183,64 @@ int HTTPViewerController::ProcessKey(const INPUT_RECORD* Rec)
 	{
 		// reload content
 
-		if (auto it = dataItems.find(currentlyOpenId); it != dataItems.end())
+		auto it = dataItems.find(currentlyOpenId);
+		if (it == dataItems.end())  // not found
+			return TRUE;
+
+		if (it->second.requireUpRefreshFirst)
 		{
-			if (it->second.requireUpRefreshFirst)
+			if (!Rec->Event.KeyEvent.bKeyDown)
+				it->second.requireUpRefreshFirst = false;  // reset, next turn will take action
+			return TRUE;
+		}
+
+		if (!Rec->Event.KeyEvent.bKeyDown)  // need key down, after reset
+			return TRUE;
+
+		const HTTPTemplate& httpTemplate = it->second.httpTemplate;
+		panel.httpController.ScheduleDownload(httpTemplate, false, true);
+		panel.httpController.WaitDownloads();
+
+		PsInfo.ViewerControl(currentlyOpenId, VCTL_QUIT, {}, {});
+
+		return TRUE;
+	}
+
+	if (OnlyAnyShiftPressed && Key == VK_F5)
+	{
+		auto it = dataItems.find(currentlyOpenId);
+		if (it == dataItems.end())  // not found
+			return TRUE;
+
+		const HTTPTemplate& httpTemplate = it->second.httpTemplate;
+		CURL* curl = it->second.curl;
+		const std::string& curlCommand = panel.httpController.ConstructCurlCommand(httpTemplate, curl);
+
+		wchar_t commandFilepath[MAX_PATH + 1];
+		commandFilepath[MAX_PATH] = TEXT('\0');
+		if (!GetTempPathWithExtension(commandFilepath, MAX_PATH, TEXT(".cmd")))
+		{
+			BasicErrorMessage({ L"Error", L"Could not reserve name for command file", LastWinAPIError().get(), L"\x01", L"&Ok" });
+			return TRUE;
+		}
+
+		{
+			HANDLE hFile = CreateFile(commandFilepath, GENERIC_WRITE, FILE_SHARE_READ, {}, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, {});
+			if (hFile == INVALID_HANDLE_VALUE)
 			{
-				if (!Rec->Event.KeyEvent.bKeyDown)
-					it->second.requireUpRefreshFirst = false;  // reset, next turn will take action
+				BasicErrorMessage({ L"Error", L"Could not create command file", LastWinAPIError().get(), L"\x01", L"&Ok" });
 				return TRUE;
 			}
-
-			if (!Rec->Event.KeyEvent.bKeyDown)  // need key down, after reset
+			SCOPE_EXIT{ CloseHandle(hFile); };
+			DWORD written;
+			if (!WriteFile(hFile, curlCommand.c_str(), curlCommand.size(), &written, {}))
+			{
+				BasicErrorMessage({ L"Error", L"Could not write to command file", LastWinAPIError().get(), L"\x01", L"&Ok" });
 				return TRUE;
-
-			const HTTPTemplate& httpTemplate = it->second.httpTemplate;
-			panel.httpController.ScheduleDownload(httpTemplate, false, true);
-			panel.httpController.WaitDownloads();
-
-			PsInfo.ViewerControl(currentlyOpenId, VCTL_QUIT, {}, {});
+			}
 		}
+
+		PsInfo.Editor(commandFilepath, commandFilepath, 0, 0, -1, -1, EF_NONMODAL | EF_ENABLE_F6 | EF_DELETEONLYFILEONCLOSE | EF_IMMEDIATERETURN | EF_LOCKED, 1, 1, CP_DEFAULT);
 
 		return TRUE;
 	}
@@ -231,7 +271,7 @@ intptr_t HTTPViewerController::ProcessEventW(const ProcessViewerEventInfo* Info)
 			if (!dataItems.contains(currentlyOpenId) && sameFile)
 				dataItems[currentlyOpenId] = editorController.GetF6PassData();
 
-			KeyBarLabel kbl[3];
+			KeyBarLabel kbl[4];
 			kbl[0] = {
 				.Key = { .VirtualKeyCode = VK_F5, .ControlKeyState = 0 },
 				.Text = GetMsg(MInfo),
@@ -246,6 +286,11 @@ intptr_t HTTPViewerController::ProcessEventW(const ProcessViewerEventInfo* Info)
 				.Key = { .VirtualKeyCode = VK_F3, .ControlKeyState = SHIFT_PRESSED },
 				.Text = GetMsg(MSelect),
 				.LongText = GetMsg(MSelect),
+			};
+			kbl[3] = {
+				.Key = { .VirtualKeyCode = VK_F5, .ControlKeyState = SHIFT_PRESSED },
+				.Text = GetMsg(MExport),
+				.LongText = GetMsg(MCurlExport),
 			};
 			KeyBarTitles kbt;
 
@@ -270,8 +315,8 @@ intptr_t HTTPViewerController::ProcessEventW(const ProcessViewerEventInfo* Info)
 			}
 			else
 			{
-				// don't set F5 if not http viewer
-				kbt = KeyBarTitles{ ARRAYSIZE(kbl) - 1, kbl + 1 };
+				// don't set F5 & Shift + F5 if not http viewer
+				kbt = KeyBarTitles{ ARRAYSIZE(kbl) - 2, kbl + 2 };
 			}
 			FarSetKeyBarTitles barTitles = { sizeof(FarSetKeyBarTitles), &kbt };
 			PsInfo.ViewerControl(currentlyOpenId, VCTL_SETKEYBAR, {}, &barTitles);
@@ -288,6 +333,8 @@ intptr_t HTTPViewerController::ProcessEventW(const ProcessViewerEventInfo* Info)
 			if (dataItems.contains(Info->ViewerID))
 			{
 				CURL* curl = dataItems[Info->ViewerID].curl;
+
+				// TODO: only clean up when closing it, not when switching from viewer to editor
 
 				if (std::shared_ptr<DldData> dldData = panel.httpController.GetCompletedDownload(curl))
 					panel.httpController.CleanupDownload(curl, dldData, false);

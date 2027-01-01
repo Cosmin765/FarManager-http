@@ -124,6 +124,7 @@ struct HTTPTemplate
 	std::vector<Header> requestHeaders;
 	HTTPVerb verb{};
 	bool skipVerifySSL = false;
+	bool disableRedirects = false;
 	bool needsConverting = false;
 
 	void Serialize(std::vector<uint8_t>& buffer) const
@@ -140,6 +141,7 @@ struct HTTPTemplate
 			SerializeString(buffer, value);
 		}
 		SerializeBasicType(buffer, skipVerifySSL);
+		SerializeBasicType(buffer, disableRedirects);
 	}
 
 	std::span<uint8_t> Deserialize(std::span<uint8_t> buffer)
@@ -161,6 +163,11 @@ struct HTTPTemplate
 
 		if (buffer.size() >= sizeof(skipVerifySSL))
 			buffer = DeserializeBasicType(buffer, skipVerifySSL);
+		else
+			needsConverting = true;
+
+		if (buffer.size() >= sizeof(disableRedirects))
+			buffer = DeserializeBasicType(buffer, disableRedirects);
 		else
 			needsConverting = true;
 
@@ -228,6 +235,24 @@ struct HTTPTemplate
 			list = curl_slist_append(list, headerStr.c_str());
 		}
 		return list;
+	}
+
+	const char* VerbStr() const
+	{
+		switch (verb)
+		{
+		case HTTPVerb::GET:
+			return "GET";
+			break;
+		case HTTPVerb::HEAD:
+			return "HEAD";
+			break;
+		case HTTPVerb::POST:
+			return "POST";
+			break;
+		default:
+			throw;
+		}
 	}
 
 	bool operator==(const HTTPTemplate&) const = default;

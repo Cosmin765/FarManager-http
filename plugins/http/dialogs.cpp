@@ -85,6 +85,8 @@ namespace HTTPDialogs
 
 		this->AddCheckbox(TEXT("S&kip verify SSL"), &data.httpTemplate.skipVerifySSL);
 
+		this->AddCheckbox(TEXT("&Disable redirects"), &data.httpTemplate.disableRedirects);
+
 		this->AddOKCancel(MOk, MCancel);
 
 		auto result = PluginDialogBuilder::ShowDialogEx();
