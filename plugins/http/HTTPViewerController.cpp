@@ -13,7 +13,7 @@ int HTTPViewerController::ProcessKey(const INPUT_RECORD* Rec)
 	const bool
 		NonePressed = check_control(ControlState, none_pressed),
 		OnlyAnyShiftPressed = check_control(ControlState, any_shift_pressed),
-		OnlyAnyAltPressed = check_control(ControlState, any_alt_pressed),
+		//OnlyAnyAltPressed = check_control(ControlState, any_alt_pressed),
 		OnlyAnyCtrlPressed = check_control(ControlState, any_ctrl_pressed),
 		AnyShiftAndAnyCtrlPressed = (ControlState & any_ctrl_pressed) && (ControlState & any_shift_pressed);
 
@@ -233,7 +233,7 @@ int HTTPViewerController::ProcessKey(const INPUT_RECORD* Rec)
 			}
 			SCOPE_EXIT{ CloseHandle(hFile); };
 			DWORD written;
-			if (!WriteFile(hFile, curlCommand.c_str(), curlCommand.size(), &written, {}))
+			if (!WriteFile(hFile, curlCommand.c_str(), static_cast<DWORD>(curlCommand.size()), &written, {}))
 			{
 				BasicErrorMessage({ L"Error", L"Could not write to command file", LastWinAPIError().get(), L"\x01", L"&Ok" });
 				return TRUE;

@@ -251,7 +251,7 @@ struct HTTPTemplate
 			return "POST";
 			break;
 		default:
-			throw;
+			std::unreachable();
 		}
 	}
 

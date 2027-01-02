@@ -180,7 +180,7 @@ bool HTTPclass::LoadTemplateItems()
 
 	for (const auto& i : std::span(ppi, count))
 	{
-		bool isDirectory = i.FileAttributes & FILE_ATTRIBUTE_DIRECTORY;
+		//bool isDirectory = i.FileAttributes & FILE_ATTRIBUTE_DIRECTORY;
 		//if (!isDirectory && !IsValidTemplate(i))  // TODO: implement directories
 		if (!IsValidTemplate(i))
 			continue;
@@ -374,7 +374,7 @@ void HTTPclass::DisplayInfo(const std::string& buffer)
 		}
 		SCOPE_EXIT{ CloseHandle(hFile); };
 		DWORD written;
-		if (!WriteFile(hFile, buffer.c_str(), buffer.size(), &written, {}))
+		if (!WriteFile(hFile, buffer.c_str(), static_cast<DWORD>(buffer.size()), &written, {}))
 		{
 			BasicErrorMessage({ L"Error", L"Could not write to headers file", LastWinAPIError().get(), L"\x01", L"&Ok" });
 			return;
@@ -459,7 +459,7 @@ int HTTPclass::ProcessKey(const INPUT_RECORD* Rec)
 		Builder.AddRadioButtons(&edit, std::size(messageIds), messageIds);
 		Builder.AddOKCancel(MOk, MCancel);
 		if (Builder.ShowDialog() && httpTemplate.url.size() > 0)
-			httpController.ScheduleDownload(httpTemplate, edit);
+			httpController.ScheduleDownload(httpTemplate, static_cast<bool>(edit));
 
 		httpController.WaitDownloads();
 		return TRUE;
@@ -495,7 +495,7 @@ int HTTPclass::ProcessKey(const INPUT_RECORD* Rec)
 				if (!PrepareTemplateArguments(httpTemplate, skipClipboard, false))
 					continue;
 
-				if (Key == VK_F5)
+				if (headOnly)
 					httpTemplate.verb = HTTPVerb::HEAD;
 
 				httpController.ScheduleDownload(httpTemplate, edit);
@@ -555,7 +555,7 @@ int HTTPclass::ProcessKey(const INPUT_RECORD* Rec)
 			{
 				if (argument.retention != HTTPArgumentRetention::Clipboard) return true;
 
-				for (int i = 0; i < arguments.size(); ++i)
+				for (size_t i = 0; i < arguments.size(); ++i)
 				{
 					if (i == argIndex) continue;  // same argument
 					const auto& arg = arguments[i];
@@ -583,11 +583,11 @@ int HTTPclass::ProcessKey(const INPUT_RECORD* Rec)
 			{
 				if (listSelectedArg == -1)
 					BasicErrorMessage({ L"Error", L"No argument was selected", L"\x01", L"&Ok" });
-				else if (listSelectedArg >= 0 && listSelectedArg < (int)arguments.size())
+				else if (listSelectedArg >= 0 && static_cast<size_t>(listSelectedArg) < arguments.size())
 				{
 					HTTPArgument argument = arguments[listSelectedArg];
 					if (HTTPDialogs::Argument().ShowDialogEx(argument) == HTTPDialogs::OK_ID)
-						if (ValidArgument(argument, listSelectedArg))
+						if (ValidArgument(argument, static_cast<size_t>(listSelectedArg)))
 							arguments[listSelectedArg] = argument;
 				}
 			}
@@ -905,7 +905,7 @@ bool HTTPclass::ProcessResponse(CURL* curl, std::shared_ptr<DldData> dldData)
 
 	if (dldData->httpTemplate.verb == HTTPVerb::HEAD)
 	{
-		SynchroService::SendSynchroAction(SynchroFunctionAction([=](void*)
+		SynchroService::SendSynchroAction(SynchroFunctionAction([&](void*)
 			{
 				DisplayInfo(httpController.GetInfoBuffer(curl));
 				httpController.CleanupDownload(curl, dldData);
@@ -925,16 +925,16 @@ bool HTTPclass::ProcessResponse(CURL* curl, std::shared_ptr<DldData> dldData)
 			std::string responseBody;
 			responseBody.resize(GetFileSize(dldData->tempFileHandle, NULL));
 			DWORD read;
-			if (ReadFile(dldData->tempFileHandle, responseBody.data(), responseBody.capacity(), &read, NULL) && read == responseBody.size())
+			if (ReadFile(dldData->tempFileHandle, responseBody.data(), static_cast<DWORD>(responseBody.size()), &read, NULL) && read == static_cast<DWORD>(responseBody.size()))
 			{
 				try
 				{
 					responseBody = nlohmann::ordered_json::parse(responseBody).dump(4);
 				}
-				catch (const nlohmann::ordered_json::parse_error& e) {}
+				catch (const nlohmann::ordered_json::parse_error&) {}
 				SetFilePointer(dldData->tempFileHandle, 0, 0, FILE_BEGIN);
 				DWORD written;
-				if (WriteFile(dldData->tempFileHandle, responseBody.c_str(), responseBody.size(), &written, NULL) && written == responseBody.size())
+				if (WriteFile(dldData->tempFileHandle, responseBody.c_str(), static_cast<DWORD>(responseBody.size()), &written, NULL) && written == static_cast<DWORD>(responseBody.size()))
 					SetEndOfFile(dldData->tempFileHandle);
 			}
 		}

@@ -321,7 +321,7 @@ bool HTTPController::AreDownloadsPaused() const
 }
 
 
-void ReplaceStringInPlace(std::string& s, const std::string& from, const std::string& to)
+static void ReplaceStringInPlace(std::string& s, const std::string& from, const std::string& to)
 {
 	size_t pos = 0;
 	while ((pos = s.find(from, pos)) != std::string::npos)
@@ -551,7 +551,7 @@ std::string HTTPController::GetInfoBuffer(CURL* curl)
 	{
 		buffer += "\n[Certificate Authority]\n\n";
 
-		for (size_t i = 0; i < ci->num_of_certs; i++)
+		for (int i = 0; i < ci->num_of_certs; i++)
 		{
 			curl_slist* slist;
 
@@ -564,7 +564,7 @@ std::string HTTPController::GetInfoBuffer(CURL* curl)
 }
 
 
-bool HTTPController::HasHTTPPrefix(const wchar_t* str, size_t strSize)
+bool HTTPController::HasHTTPPrefix(const wchar_t* str, intptr_t strSize)
 {
 	static string prefixes[] = { L"http://", L"https://" };
 	for (const string& prefix : prefixes)
